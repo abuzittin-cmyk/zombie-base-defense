@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Zombi Üs Savunması — Cehennem Kapısı</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 3B sahne -->
+  <canvas id="game"></canvas>
+
+  <!-- ekran efektleri -->
+  <div id="hurt-vignette"></div>
+  <div id="screen-flash"></div>
+  <div id="float-layer"></div>
+
+  <!-- ================= HUD ================= -->
+  <div id="hud">
+    <div id="hud-top">
+      <div class="hud-left">
+        <div class="pill pill-cash" id="cash-pill" title="Nakit">
+          <span class="pill-ic">💵</span><span id="cash-val">$0</span>
+        </div>
+        <div class="pill pill-gem" id="gem-pill" title="Elmas">
+          <span class="pill-ic">💎</span><span id="gem-val">0</span>
+        </div>
+        <div id="stat-bars">
+          <div class="stat-bar base" id="base-hp">
+            <span class="stat-ic">🏰</span>
+            <div class="stat-track"><div class="stat-fill" id="base-hp-fill"></div></div>
+            <span class="stat-num" id="base-hp-text">140/140</span>
+          </div>
+          <div class="stat-bar player" id="player-hp">
+            <span class="stat-ic">❤️</span>
+            <div class="stat-track"><div class="stat-fill" id="player-hp-fill"></div></div>
+            <span class="stat-num" id="player-hp-text">100/100</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="pill pill-wave" id="wave-pill">
+          <span class="wave-ic">🌊</span>
+          <div class="wave-txt"><b id="wave-num">Dalga 0</b><small id="wave-sub">Hazırlan</small></div>
+        </div>
+        <div id="buffs"></div>
+      </div>
+
+      <div class="hud-right">
+        <button class="icon-btn" id="btn-settings" aria-label="Ayarlar">⚙️</button>
+        <button class="icon-btn shop" id="btn-shop" aria-label="Mağaza">🛒<span class="btn-label">Mağaza</span><i class="badge" id="shop-badge"></i></button>
+      </div>
+    </div>
+
+    <!-- boss sağlık çubuğu -->
+    <div id="boss-bar" class="hidden">
+      <div class="boss-head"><span class="boss-skull">💀</span><span id="boss-name">DEV ZOMBİ</span><span id="boss-hp-text"></span></div>
+      <div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div>
+    </div>
+
+    <!-- dalga arası kartı -->
+    <div id="intermission" class="hidden">
+      <div class="inter-card">
+        <div class="inter-title" id="inter-title">DALGA 1'E HAZIR</div>
+        <div class="inter-sub" id="inter-sub">Zombiler yaklaşıyor...</div>
+        <div class="inter-track"><div class="inter-fill" id="inter-fill"></div></div>
+        <div class="inter-row">
+          <button class="btn primary big" id="btn-start-wave">▶ Hemen Başlat</button>
+        </div>
+        <div class="inter-hint" id="inter-hint"></div>
+      </div>
+    </div>
+
+    <!-- dalga afişi -->
+    <div id="wave-banner" class="hidden"><div class="wb-main" id="wb-main">DALGA 1</div><div class="wb-sub" id="wb-sub"></div></div>
+
+    <!-- silah HUD -->
+    <div id="weapon-hud">
+      <div class="w-icon" id="w-icon">👊</div>
+      <div class="w-mid">
+        <div class="w-name" id="w-name">Yumruk</div>
+        <div class="w-ammo" id="w-ammo">∞</div>
+      </div>
+      <div class="reload-bar" id="reload-bar"><div class="reload-fill" id="reload-fill"></div></div>
+    </div>
+
+    <!-- bildirimler -->
+    <div id="toasts"></div>
+  </div>
+
+  <!-- ================= KONTROLLER ================= -->
+  <div id="controls">
+    <div id="joy-wrap">
+      <div id="joystick"><div id="joy-knob"></div></div>
+      <div id="joy-hint">WASD / Oklar</div>
+    </div>
+    <div id="actions">
+      <button class="act-btn" id="btn-swap" aria-label="Silah değiştir">🔄<span>Silah</span></button>
+      <button class="act-btn" id="btn-auto" aria-label="Otomatik ateş">🎯<span>Oto</span></button>
+      <button id="btn-fire" aria-label="Ateş"><span class="fire-ic">🔥</span><span class="fire-lbl">ATEŞ</span></button>
+    </div>
+  </div>
+
+  <!-- ================= SİNEMATİK ================= -->
+  <div id="cinematic" class="hidden">
+    <div class="cine-bar top"></div>
+    <div class="cine-center">
+      <div class="cine-kicker">ÜS SEVİYE ATLIYOR</div>
+      <div class="cine-title" id="cine-title">SEVİYE 2</div>
+      <div class="cine-name" id="cine-name">Kuleler ve Duvarlar</div>
+      <div class="cine-desc" id="cine-desc"></div>
+    </div>
+    <div class="cine-bar bottom"></div>
+  </div>
+
+  <!-- ================= MODAL: MAĞAZA ================= -->
+  <div class="modal hidden" id="modal-shop">
+    <div class="sheet shop-sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">🛒 Mağaza</div>
+        <div class="sheet-money">
+          <span class="pill pill-cash sm"><span class="pill-ic">💵</span><span id="shop-cash">$0</span></span>
+          <span class="pill pill-gem sm"><span class="pill-ic">💎</span><span id="shop-gems">0</span></span>
+        </div>
+        <button class="close-btn" id="shop-close" aria-label="Kapat">✕</button>
+      </div>
+      <div class="tabs" id="shop-tabs"></div>
+      <div class="sheet-body" id="shop-body"></div>
+      <div class="sheet-foot" id="shop-foot"></div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: AYARLAR ================= -->
+  <div class="modal hidden" id="modal-settings">
+    <div class="sheet small-sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">⚙️ Ayarlar</div>
+        <button class="close-btn" id="settings-close" aria-label="Kapat">✕</button>
+      </div>
+      <div class="sheet-body" id="settings-body"></div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: ÇEVRİMDIŞI ================= -->
+  <div class="modal hidden" id="modal-offline">
+    <div class="sheet small-sheet offline-sheet">
+      <div class="offline-ic">🌙</div>
+      <div class="offline-title">Sen yokken üssün kazandı!</div>
+      <div class="offline-time" id="offline-time"></div>
+      <div class="offline-amount" id="offline-amount">$0</div>
+      <div class="offline-desc">Taretler ve bekçi askerler senin yokluğunda da nöbetteydi.</div>
+      <div class="offline-btns">
+        <button class="btn primary big" id="offline-collect">💰 Topla</button>
+        <button class="btn ad" id="offline-double">📺 Reklam izle · 2x al</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= REKLAM (SİMÜLE) ================= -->
+  <div id="ad-overlay" class="hidden">
+    <div class="ad-box">
+      <div class="ad-tag">REKLAM · DEMO</div>
+      <div class="ad-screen">
+        <div class="ad-anim" id="ad-anim">📺</div>
+        <div class="ad-title" id="ad-title">Reklam yükleniyor...</div>
+        <div class="ad-sub" id="ad-sub">Sahte reklam — gerçek bir reklam ağı bağlı değil.</div>
+        <div class="ad-progress"><div class="ad-progress-fill" id="ad-progress-fill"></div></div>
+      </div>
+      <button class="btn primary big" id="ad-claim" disabled>Ödülü Al</button>
+    </div>
+  </div>
+
+  <!-- ================= YÜKLEME EKRANI ================= -->
+  <div id="loading">
+    <div class="load-box">
+      <div class="load-logo">🧟‍♂️🏰</div>
+      <div class="load-title">ZOMBİ ÜS SAVUNMASI</div>
+      <div class="load-sub">Cehennem Kapısı</div>
+      <div class="load-bar"><div class="load-bar-fill"></div></div>
+      <div class="load-note" id="load-note">Üs inşa ediliyor...</div>
+    </div>
+  </div>
+
+  <!-- ================= SCRIPTLER ================= -->
+  <script src="lib/three.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/models.js"></script>
+  <script src="js/models_bases_a.js"></script>
+  <script src="js/models_bases_b.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/game_combat.js"></script>
+  <script src="js/game_air.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/ui_shop.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
