@@ -25,6 +25,7 @@
     let game, ui;
     try {
       game = new Z.Game(canvas);
+      game.menuMode = true;
       ui = new Z.UI(game);
     } catch (err) {
       if (window.console && console.error) console.error(err);

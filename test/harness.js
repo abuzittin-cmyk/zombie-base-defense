@@ -68,11 +68,14 @@ const Z = global.ZBD;
 
 function clearSave() { for (const k in store) { if (Object.prototype.hasOwnProperty.call(store, k)) delete store[k]; } }
 function makeUI() {
-  const log = { waves: [], clears: [], toasts: [], ads: 0, inters: 0, cinematics: 0, upgrades: [] };
+  const log = { waves: [], days: [], clears: [], toasts: [], ads: 0, inters: 0, cinematics: 0, upgrades: [], traders: [], bests: [] };
   const ui = {
     log,
     toast(m, k) { log.toasts.push(m); }, onCash() {}, onGems() {}, flashScreen() {}, hurtVignette() {}, onBaseHit() {}, onPlayerReload() {}, frame() {},
-    onWaveStart(w, boss) { log.waves.push(w); }, onWaveClear(w, bonus, info) { log.clears.push({ w, bonus, info }); },
+    onDayStart(d, boss) { log.days.push({ day: d, boss: !!boss }); log.waves.push(d); },
+    onDayClear(d, bonus, info) { log.clears.push({ day: d, w: d, wave: d, bonus, info }); },
+    onDayBest(d) { log.bests.push(d); },
+    onTraderVisit(d) { log.traders.push(d); },
     onBossSpawn() {}, onBossDefeated() {}, onCinematicStart() { log.cinematics++; }, onBaseUpgraded(l) { log.upgrades.push(l); },
     showInterstitial(cb) { log.inters++; cb(); }
   };
@@ -88,11 +91,11 @@ function step(g, seconds, dt) {
   const n = Math.ceil(seconds / dt);
   for (let i = 0; i < n; i++) g.loop(dt);
 }
-function freshZombie(g, type, x, z, wave) {
-  const old = g.state.wave;
-  if (wave) g.state.wave = wave;
+function freshZombie(g, type, x, z, day) {
+  const old = g.state.day;
+  if (day) g.state.day = day;
   const zb = g.spawnZombie(type || 'walker');
-  g.state.wave = old;
+  g.state.day = old;
   zb.model.group.position.set(x, 0, z); zb.pos.y = 0;
   zb.spawnT = 1; zb.hp = zb.hpMax = Math.max(zb.hp, 5000);
   return zb;

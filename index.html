@@ -19,6 +19,72 @@
   <div id="screen-flash"></div>
   <div id="float-layer"></div>
 
+  <!-- ================= ANA MENÜ ================= -->
+  <div id="main-menu" class="hidden">
+    <div class="menu-fx" aria-hidden="true">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    </div>
+    <div class="menu-frame">
+      <div class="menu-hero">
+        <div class="menu-kicker"><span></span> CEHENNEM KAPISI <span></span></div>
+        <h1 class="menu-logo">
+          <span class="logo-top">ZOMBİ</span>
+          <span class="logo-bottom">ÜS SAVUNMASI</span>
+        </h1>
+        <p class="menu-tagline">Günler uzuyor, sürüler büyüyor. Üssünü kur, hayatta kal ve her 8 günde bir gelen gezgin tüccardan efsanevi silah desenlerini kap.</p>
+
+        <div class="menu-actions">
+          <button id="btn-menu-play" class="menu-btn play" type="button">
+            <span class="mb-ic">▶</span>
+            <span class="mb-txt"><b>Oyna</b><small>Savunmaya hemen başla</small></span>
+            <span class="mb-arrow">➜</span>
+          </button>
+          <button id="btn-menu-leaderboard" class="menu-btn" type="button">
+            <span class="mb-ic">🏆</span>
+            <span class="mb-txt"><b>Liderlik Tablosu</b><small>En uzun hayatta kalan avcılar</small></span>
+            <span class="mb-arrow">➜</span>
+          </button>
+          <button id="btn-menu-skins" class="menu-btn" type="button">
+            <span class="mb-ic">🛡️</span>
+            <span class="mb-txt"><b>Skin</b><small>Zırhını seç, canlı önizle</small></span>
+            <span class="mb-arrow">➜</span>
+          </button>
+        </div>
+
+        <div class="menu-identity">
+          <label class="menu-name-wrap" for="menu-name">
+            <span>AVCI ADI</span>
+            <input id="menu-name" type="text" maxlength="18" autocomplete="off" spellcheck="false" placeholder="Avcı" aria-label="Avcı adı">
+          </label>
+          <div class="menu-mini-stats">
+            <span class="menu-chip">🏆 Rekor: <b id="menu-best">Gün 0</b></span>
+            <span class="menu-chip">💵 <b id="menu-cash">$0</b></span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="menu-showcase">
+        <div class="showcase-glow"></div>
+        <div class="showcase-card">
+          <div class="showcase-label">AKTİF ZIRH</div>
+          <div class="showcase-armor">
+            <div class="showcase-helm">🪖</div>
+            <div class="showcase-body">🛡️</div>
+            <div class="showcase-scan"></div>
+          </div>
+          <div class="showcase-armor-name" id="menu-armor-name">Acemi Avcı</div>
+          <div class="showcase-sub">Skin bölümünden zırhını değiştir</div>
+        </div>
+        <div class="showcase-facts">
+          <div class="fact"><span>🧟</span><div><b>Her 5 günde bir</b><small>Dev Zombi (Boss) saldırır</small></div></div>
+          <div class="fact"><span>🧳</span><div><b>Her 8 günde bir</b><small>Gezgin tüccar desen satar</small></div></div>
+          <div class="fact"><span>🌙</span><div><b>Çevrimdışı kazanç</b><small>Sen yokken üs para biriktirir</small></div></div>
+        </div>
+        <div class="menu-version">v2.0 · Three.js · tamamen çevrimdışı</div>
+      </aside>
+    </div>
+  </div>
+
   <!-- ================= HUD ================= -->
   <div id="hud">
     <div id="hud-top">
@@ -45,8 +111,8 @@
 
       <div class="hud-center">
         <div class="pill pill-wave" id="wave-pill">
-          <span class="wave-ic">🌊</span>
-          <div class="wave-txt"><b id="wave-num">Dalga 0</b><small id="wave-sub">Hazırlan</small></div>
+          <span class="wave-ic">☀️</span>
+          <div class="wave-txt"><b id="wave-num">Gün 1</b><small id="wave-sub">Hazırlan</small></div>
         </div>
         <div id="buffs"></div>
       </div>
@@ -63,21 +129,21 @@
       <div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div>
     </div>
 
-    <!-- dalga arası kartı -->
+    <!-- gün arası kartı -->
     <div id="intermission" class="hidden">
       <div class="inter-card">
-        <div class="inter-title" id="inter-title">DALGA 1'E HAZIR</div>
+        <div class="inter-title" id="inter-title">GÜN 1'E HAZIR</div>
         <div class="inter-sub" id="inter-sub">Zombiler yaklaşıyor...</div>
         <div class="inter-track"><div class="inter-fill" id="inter-fill"></div></div>
         <div class="inter-row">
-          <button class="btn primary big" id="btn-start-wave">▶ Hemen Başlat</button>
+          <button class="btn primary big" id="btn-start-wave">▶ Günü Başlat</button>
         </div>
         <div class="inter-hint" id="inter-hint"></div>
       </div>
     </div>
 
-    <!-- dalga afişi -->
-    <div id="wave-banner" class="hidden"><div class="wb-main" id="wb-main">DALGA 1</div><div class="wb-sub" id="wb-sub"></div></div>
+    <!-- gün afişi -->
+    <div id="wave-banner" class="hidden"><div class="wb-main" id="wb-main">GÜN 1</div><div class="wb-sub" id="wb-sub"></div></div>
 
     <!-- silah HUD -->
     <div id="weapon-hud">
@@ -120,9 +186,12 @@
 
   <!-- ================= MODAL: MAĞAZA ================= -->
   <div class="modal hidden" id="modal-shop">
-    <div class="sheet shop-sheet">
-      <div class="sheet-head">
-        <div class="sheet-title">🛒 Mağaza</div>
+    <div class="sheet shop-sheet modern">
+      <div class="sheet-head shop-head">
+        <div class="shop-head-main">
+          <div class="sheet-title">🛒 Mağaza</div>
+          <div class="shop-sub">Gün ödüllerini güce dönüştür</div>
+        </div>
         <div class="sheet-money">
           <span class="pill pill-cash sm"><span class="pill-ic">💵</span><span id="shop-cash">$0</span></span>
           <span class="pill pill-gem sm"><span class="pill-ic">💎</span><span id="shop-gems">0</span></span>
@@ -137,7 +206,7 @@
 
   <!-- ================= MODAL: AYARLAR ================= -->
   <div class="modal hidden" id="modal-settings">
-    <div class="sheet small-sheet">
+    <div class="sheet small-sheet modern">
       <div class="sheet-head">
         <div class="sheet-title">⚙️ Ayarlar</div>
         <button class="close-btn" id="settings-close" aria-label="Kapat">✕</button>
@@ -146,9 +215,81 @@
     </div>
   </div>
 
+  <!-- ================= MODAL: LİDERLİK TABLOSU ================= -->
+  <div class="modal hidden" id="modal-leaderboard">
+    <div class="sheet leaderboard-sheet modern">
+      <div class="sheet-head">
+        <div class="sheet-head-main">
+          <div class="sheet-title">🏆 Liderlik Tablosu</div>
+          <div class="shop-sub">En çok gün hayatta kalan avcılar</div>
+        </div>
+        <button class="close-btn" id="leaderboard-close" aria-label="Kapat">✕</button>
+      </div>
+      <div class="sheet-body leaderboard-body">
+        <div class="lb-hero">
+          <div class="lb-hero-ic">🏅</div>
+          <div class="lb-hero-txt">
+            <b>Hayatta Kalma Sıralaması</b>
+            <span>Rekorlar bu cihazda saklanır. Günler ilerledikçe adını yukarı taşı!</span>
+          </div>
+        </div>
+        <div class="lb-me" id="leaderboard-me"></div>
+        <div class="lb-list" id="leaderboard-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: ZIRH SKİNLERİ ================= -->
+  <div class="modal hidden" id="modal-armor">
+    <div class="sheet armor-sheet modern">
+      <div class="sheet-head">
+        <div class="sheet-head-main">
+          <div class="sheet-title">🛡️ Skin · Zırh Atölyesi</div>
+          <div class="shop-sub">Seç, canlı önizle ve kuşan</div>
+        </div>
+        <div class="sheet-money">
+          <span class="pill pill-cash sm"><span class="pill-ic">💵</span><span id="armor-cash">$0</span></span>
+          <span class="pill pill-gem sm"><span class="pill-ic">💎</span><span id="armor-gems">0</span></span>
+        </div>
+        <button class="close-btn" id="armor-close" aria-label="Kapat">✕</button>
+      </div>
+      <div class="armor-layout">
+        <aside class="armor-preview-wrap">
+          <div class="armor-preview-stage">
+            <div class="armor-stage-glow"></div>
+            <canvas id="armor-preview" aria-label="Zırh canlı önizleme"></canvas>
+            <div id="armor-preview-fallback"></div>
+            <div class="armor-stage-label">CANLI 3B ÖNİZLEME</div>
+          </div>
+          <div class="armor-info" id="armor-info"></div>
+        </aside>
+        <div class="armor-list" id="armor-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: TÜCCAR ================= -->
+  <div class="modal hidden" id="modal-trader">
+    <div class="sheet trader-sheet modern">
+      <div class="sheet-head trader-head">
+        <div class="sheet-head-main">
+          <div class="sheet-title">🧳 Gezgin Tüccar <span class="trader-day-chip">GÜN <span id="trader-day">8</span></span></div>
+          <div class="shop-sub">Her 8 günde bir yeni silah desenleri</div>
+        </div>
+        <div class="sheet-money">
+          <span class="pill pill-cash sm"><span class="pill-ic">💵</span><span id="trader-cash">$0</span></span>
+          <span class="pill pill-gem sm"><span class="pill-ic">💎</span><span id="trader-gems">0</span></span>
+        </div>
+        <button class="close-btn" id="trader-close" aria-label="Kapat">✕</button>
+      </div>
+      <div class="sheet-body" id="trader-body"></div>
+      <div class="sheet-foot">Desenler tüm silahlarda görünür ve kalıcıdır. Tüccar bir sonraki ziyaretinde yeni koleksiyonla döner.</div>
+    </div>
+  </div>
+
   <!-- ================= MODAL: ÇEVRİMDIŞI ================= -->
   <div class="modal hidden" id="modal-offline">
-    <div class="sheet small-sheet offline-sheet">
+    <div class="sheet small-sheet offline-sheet modern">
       <div class="offline-ic">🌙</div>
       <div class="offline-title">Sen yokken üssün kazandı!</div>
       <div class="offline-time" id="offline-time"></div>
@@ -164,7 +305,7 @@
   <!-- ================= REKLAM (SİMÜLE) ================= -->
   <div id="ad-overlay" class="hidden">
     <div class="ad-box">
-      <div class="ad-tag">REKLAM · DEMO</div>
+      <div class="ad-tag">REKLAM · SİMÜLASYON</div>
       <div class="ad-screen">
         <div class="ad-anim" id="ad-anim">📺</div>
         <div class="ad-title" id="ad-title">Reklam yükleniyor...</div>

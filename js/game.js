@@ -32,6 +32,7 @@ window.ZBD = window.ZBD || {};
       this.lastWaveResult = null;
       this.boss = null;
       this.trial = { doubleWave: false, minigun: 0, f16: 0, overdrive: 0 };
+      this.menuMode = false;
       this.turretRuntimes = [];
       this.guardRuntimes = [];
       this.coins = []; this.coinPool = [];
@@ -51,8 +52,9 @@ window.ZBD = window.ZBD || {};
       this.camTarget = new T.Vector3(0, 0, -6);
       this._q = new T.Quaternion(); this._q2 = new T.Quaternion();
       this._yAxis = new T.Vector3(0, 1, 0);
-      this.camOffset = new T.Vector3(0, 26, 17.5);
-      this.fov = 48;
+      this.camOffset = new T.Vector3(0, 1.58, 0);
+      this.camYaw = Math.PI; this.camPitch = -0.03;
+      this.fov = 72;
       this.loadState();
       this.initScene();
       this.initWorld();
@@ -62,28 +64,40 @@ window.ZBD = window.ZBD || {};
     newState() {
       const weapons = {};
       Z.WEAPONS.forEach(function (w) { weapons[w.id] = { owned: w.id === 'fists', dmgLv: 0, magLv: 0, relLv: 0 }; });
+      const weaponSkins = { default: true };
+      const armorSkins = { recruit: true, ranger: true };
       return {
-        v: 1, cash: 0, gems: 0, wave: 0, baseLevel: 1, baseHp: Z.BASES[0].hp, equipped: 'fists',
+        v: 2, cash: 0, gems: 0, day: 0, bestDay: 0, baseLevel: 1, baseHp: Z.BASES[0].hp, equipped: 'fists',
         weapons: weapons, turrets: [], guards: 0, guardLv: 0,
         ammo: { pierce: false, explosive: false, flame: false }, activeAmmo: 'normal',
         air: { heli: { owned: false, lv: 1 }, f16: { owned: false, lv: 1 }, bomber: { owned: false, lv: 1 } },
         perms: { vip: false, noAds: false, starter: false },
-        lastSeen: Date.now(), kills: 0, totalEarned: 0, wavesCleared: 0, adsSeen: 0
+        weaponSkins: weaponSkins, equippedSkin: 'default',
+        armorSkins: armorSkins, equippedArmor: 'recruit',
+        lastSeen: Date.now(), kills: 0, totalEarned: 0, daysCleared: 0, adsSeen: 0, playerName: 'Avcı'
       };
     }
 
     loadState() {
       let saved = null;
       try {
-        const raw = window.localStorage ? window.localStorage.getItem(Z.SAVE_KEY) : null;
+        let raw = window.localStorage ? window.localStorage.getItem(Z.SAVE_KEY) : null;
+        if (!raw && window.localStorage) raw = window.localStorage.getItem('zbd_save_v1');
         if (raw) saved = JSON.parse(raw);
       } catch (e) { saved = null; }
       const fresh = this.newState();
       if (saved && typeof saved === 'object') {
         const st = fresh;
-        ['cash', 'gems', 'wave', 'baseLevel', 'equipped', 'guards', 'guardLv', 'kills', 'totalEarned', 'wavesCleared', 'adsSeen'].forEach(function (k) {
+        ['cash', 'gems', 'day', 'bestDay', 'baseLevel', 'equipped', 'guards', 'guardLv', 'kills', 'totalEarned', 'adsSeen', 'equippedSkin', 'equippedArmor', 'playerName'].forEach(function (k) {
           if (saved[k] !== undefined) st[k] = saved[k];
         });
+        // eski v1 kayıtlarını gün sistemine taşı
+        if (saved.day === undefined && saved.wave !== undefined) st.day = saved.wave;
+        if (saved.daysCleared !== undefined) st.daysCleared = saved.daysCleared;
+        else if (saved.wavesCleared !== undefined) st.daysCleared = saved.wavesCleared;
+        st.day = Math.max(0, Math.round(st.day || 0));
+        st.daysCleared = Math.max(0, Math.round(st.daysCleared || 0));
+        st.bestDay = Math.max(Math.round(st.bestDay || 0), st.daysCleared, st.day > 0 && this.phase === 'intermission' ? st.day : 0);
         st.baseLevel = Z.clamp(Math.round(st.baseLevel), 1, 5);
         st.baseHp = saved.baseHp !== undefined ? saved.baseHp : Z.baseHpMax(st.baseLevel);
         st.baseHp = Z.clamp(st.baseHp, 0, Z.baseHpMax(st.baseLevel));
@@ -104,12 +118,16 @@ window.ZBD = window.ZBD || {};
           if (saved.air[id]) { st.air[id].owned = !!saved.air[id].owned; st.air[id].lv = Z.clamp(saved.air[id].lv || 1, 1, Z.AIR[id].maxLv); }
         });
         if (saved.perms) { st.perms.vip = !!saved.perms.vip; st.perms.noAds = !!saved.perms.noAds; st.perms.starter = !!saved.perms.starter; }
+        if (saved.weaponSkins) Z.WEAPON_SKINS.forEach(function (s) { if (saved.weaponSkins[s.id]) st.weaponSkins[s.id] = true; });
+        if (saved.armorSkins) Z.ARMOR_SKINS.forEach(function (a) { if (saved.armorSkins[a.id]) st.armorSkins[a.id] = true; });
+        if (!Z.WEAPON_SKIN_BY_ID[st.equippedSkin] || !st.weaponSkins[st.equippedSkin]) st.equippedSkin = 'default';
+        if (!Z.ARMOR_BY_ID[st.equippedArmor]) st.equippedArmor = 'recruit';
         // çevrimdışı kazanç
         const now = Date.now();
         const elapsed = Math.max(0, (now - (saved.lastSeen || now)) / 1000);
         if (elapsed >= Z.OFFLINE.minSeconds) {
           const mins = Math.min(elapsed / 60, Z.OFFLINE.capMinutes);
-          const amount = Math.round(Z.OFFLINE.perMinute(st.wave, st.turrets.length, st.guards) * mins);
+          const amount = Math.round(Z.OFFLINE.perMinute(st.day, st.turrets.length, st.guards) * mins);
           if (amount > 0) this.pendingOffline = { seconds: elapsed, amount: amount, minutes: mins };
         }
         st.lastSeen = now;
@@ -118,6 +136,16 @@ window.ZBD = window.ZBD || {};
       } else {
         this.state = fresh;
         this.loadedFromSave = false;
+      }
+    }
+
+    playerName() { return (this.state && this.state.playerName) || 'Avcı'; }
+
+    recordBestDay() {
+      const st = this.state;
+      if (st.day > (st.bestDay || 0)) {
+        st.bestDay = st.day;
+        Z.leaderboardSubmit(this.playerName(), st.bestDay);
       }
     }
 
@@ -149,6 +177,7 @@ window.ZBD = window.ZBD || {};
       this.intermissionT = 3.0;
       this.swapBase(1, false);
       this.resetAirRuntime();
+      this.rebuildPlayerModel();
       this.respawnPlayer(true);
       this.player.hp = this.player.hpMax;
       this.save();
@@ -158,21 +187,39 @@ window.ZBD = window.ZBD || {};
     initScene() {
       const renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.outputColorSpace = T.SRGBColorSpace;
+      if ('outputColorSpace' in renderer) renderer.outputColorSpace = T.SRGBColorSpace;
+      if ('toneMapping' in renderer) { renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.06; }
+      if (renderer.shadowMap) { renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; }
       this.renderer = renderer;
       this.scene = new T.Scene();
       this.scene.background = Z.ModelsBase.skyTexture();
-      this.scene.fog = new T.Fog(0xbfe0f5, 52, 118);
-      this.camera = new T.PerspectiveCamera(48, 1, 0.1, 280);
-      this.camera.position.set(0, 26, 12);
-      this.camera.lookAt(0, 0, -6);
-      const hemi = new T.HemisphereLight(0xe6f4ff, 0x6f8a5a, 0.95);
+      this.scene.fog = new T.Fog(0xc8dff2, 58, 132);
+      this.camera = new T.PerspectiveCamera(72, 1, 0.08, 300);
+      this.camera.position.set(0, 1.58, -9.5);
+      this.camera.lookAt(0, 1.5, -20);
+      this.scene.add(this.camera);
+      const hemi = new T.HemisphereLight(0xdcecff, 0x71845a, 0.88);
       this.scene.add(hemi);
-      const sun = new T.DirectionalLight(0xfff1d6, 1.25);
-      sun.position.set(16, 30, 14);
+      const sun = new T.DirectionalLight(0xfff0cf, 1.45);
+      sun.position.set(22, 38, 16);
+      sun.castShadow = true;
+      if (sun.shadow) {
+        sun.shadow.mapSize.set(1024, 1024);
+        sun.shadow.camera.left = -38; sun.shadow.camera.right = 38;
+        sun.shadow.camera.top = 34; sun.shadow.camera.bottom = -34;
+        sun.shadow.camera.near = 4; sun.shadow.camera.far = 110;
+        sun.shadow.bias = -0.0007;
+      }
       this.scene.add(sun);
-      this.scene.add(new T.AmbientLight(0xffffff, 0.18));
+      this.scene.add(new T.AmbientLight(0x9fb8dd, 0.22));
+      // karşı dolgu ışığı (gölgeleri yumuşatır)
+      const rim = new T.DirectionalLight(0x8fc8ff, 0.34);
+      rim.position.set(-18, 14, -24);
+      this.scene.add(rim);
       Z.ModelsBase.buildEnv(this.scene);
+      this.scene.traverse(function (o) {
+        if (o.isMesh && o.name !== 'blob') { o.castShadow = o.castShadow !== false; o.receiveShadow = true; }
+      });
       this.floatLayer = document.getElementById('float-layer');
       this.resize();
     }
@@ -181,11 +228,9 @@ window.ZBD = window.ZBD || {};
       const w = window.innerWidth || 800, h = window.innerHeight || 600;
       const asp = w / h;
       this.camera.aspect = asp;
-      this.fov = asp < 1.0 ? 58 : 48;
+      this.fov = asp < 1.0 ? 76 : 70;
       this.camera.fov = this.fov;
       this.camera.updateProjectionMatrix();
-      const k = Z.clamp(1.32 / asp, 1, 2.05);
-      this.camOffset.set(0, 26 * k, 17.5 * k);
       this.renderer.setSize(w, h, false);
       this.viewW = w; this.viewH = h;
     }
@@ -200,10 +245,12 @@ window.ZBD = window.ZBD || {};
       this.camTarget.set(0, 0, -6);
       this.phase = 'intermission';
       this.intermissionT = 3.0;
+      this.camYaw = this.player.rotY;
     }
 
     createPlayer() {
-      const model = Z.Models.buildPlayer();
+      const armorDef = Z.ARMOR_BY_ID[this.state.equippedArmor] || Z.ARMOR_BY_ID.recruit;
+      const model = Z.Models.buildPlayer(armorDef);
       this.scene.add(model.group);
       return {
         pos: new T.Vector3(0, 0, -9), rotY: Math.PI, speed: 7.6, hp: 100, hpMax: 100,
@@ -215,6 +262,24 @@ window.ZBD = window.ZBD || {};
       };
     }
 
+    rebuildPlayerModel() {
+      const p = this.player;
+      if (!p) return;
+      if (p.model && p.model.group && p.model.group.parent) p.model.group.parent.remove(p.model.group);
+      const armorDef = Z.ARMOR_BY_ID[this.state.equippedArmor] || Z.ARMOR_BY_ID.recruit;
+      const model = Z.Models.buildPlayer(armorDef);
+      model.group.position.copy(p.pos);
+      model.group.rotation.set(0, p.rotY, 0);
+      model.group.visible = true;
+      if (model.fpsHidden) for (let i = 0; i < model.fpsHidden.length; i++) model.fpsHidden[i].visible = false;
+      this.scene.add(model.group);
+      p.model = model;
+      model.legL.rotation.x = 0; model.legR.rotation.x = 0;
+      // görünüm silahını yeniden kur
+      if (p.weapon && p.weapon.group && p.weapon.group.parent) p.weapon.group.parent.remove(p.weapon.group);
+      p.weapon = null; p.weaponId = null;
+    }
+
     respawnPlayer(initial) {
       const def = this.getBaseDef();
       const p = this.player;
@@ -224,6 +289,9 @@ window.ZBD = window.ZBD || {};
       p.model.group.position.copy(p.pos);
       p.model.group.rotation.set(0, Math.PI, 0);
       p.model.group.visible = true;
+      if (p.model.fpsHidden) for (let i = 0; i < p.model.fpsHidden.length; i++) p.model.fpsHidden[i].visible = false;
+      this.camYaw = Math.PI;
+      this.camPitch = -0.03;
     }
 
     getBaseDef() { return Z.BASES[this.state.baseLevel - 1]; }
@@ -448,7 +516,7 @@ window.ZBD = window.ZBD || {};
     repairCost() {
       const missing = 1 - this.state.baseHp / this.baseHpMaxNow();
       if (missing < 0.02) return 0;
-      return Z.roundNice(Z.zombieDrop(Math.max(1, this.state.wave), 1) * 7 * missing);
+      return Z.roundNice(Z.zombieDrop(Math.max(1, this.state.day), 1) * 7 * missing);
     }
 
     repairBase() {
@@ -589,7 +657,7 @@ window.ZBD = window.ZBD || {};
     exchangeGems() {
       if (this.state.gems < 10) { this.deny(); return false; }
       this.state.gems -= 10;
-      const amount = Z.GEM_TO_CASH(this.state.wave);
+      const amount = Z.GEM_TO_CASH(this.state.day);
       this.addCash(amount);
       this.sfx.buy();
       if (this.ui.toast) this.ui.toast('10 💎 → ' + Z.fmtMoney(amount), 'good');
@@ -599,7 +667,7 @@ window.ZBD = window.ZBD || {};
 
     grantAdReward(id) {
       this.state.adsSeen++;
-      if (id === 'doubleWave') { this.trial.doubleWave = true; if (this.ui.toast) this.ui.toast('Sonraki dalgada 2x para aktif!', 'good'); }
+      if (id === 'doubleWave') { this.trial.doubleWave = true; if (this.ui.toast) this.ui.toast('Sonraki günde 2x para aktif!', 'good'); }
       else if (id === 'minigun') { this.trial.minigun = 60; if (this.ui.toast) this.ui.toast('60 saniye Minigun denemesi!', 'good'); }
       else if (id === 'f16') {
         if (this.air.f16.state === 'parked' || this.air.f16.state === 'off') this.air.f16.cd = Math.min(this.air.f16.cd, 1.5);
@@ -608,6 +676,71 @@ window.ZBD = window.ZBD || {};
       } else if (id === 'overdrive') { this.trial.overdrive = 60; if (this.ui.toast) this.ui.toast('Taretlere 60 saniye 2x ateş hızı!', 'good'); }
       this.sfx.victory();
       this.save();
+    }
+
+    /* ================= SİLAH DESENLERİ (TÜCCAR) ================= */
+    weaponSkinUnlocked(id) {
+      if (id === 'default') return true;
+      return !!(this.state.weaponSkins && this.state.weaponSkins[id]);
+    }
+    buyWeaponSkin(id) {
+      const def = Z.WEAPON_SKIN_BY_ID[id];
+      if (!def || this.weaponSkinUnlocked(id)) return false;
+      if (def.currency === 'gems') {
+        if (this.state.gems < def.price) { this.sfx.denied(); if (this.ui.toast) this.ui.toast('Yeterli elmasın yok!', 'bad'); return false; }
+        this.state.gems -= def.price;
+      } else {
+        if (!this.spend(def.price)) { this.deny(); return false; }
+      }
+      this.state.weaponSkins[id] = true;
+      this.sfx.buy(); this.vibrate(30);
+      if (this.ui.toast) this.ui.toast('🎨 ' + def.name + ' deseni açıldı!', 'good');
+      this.save();
+      return true;
+    }
+    equipWeaponSkin(id) {
+      if (!Z.WEAPON_SKIN_BY_ID[id] || !this.weaponSkinUnlocked(id)) return false;
+      this.state.equippedSkin = id;
+      const p = this.player;
+      if (p && p.weapon && p.weapon.group && p.weapon.group.parent) p.weapon.group.parent.remove(p.weapon.group);
+      if (p) { p.weapon = null; p.weaponId = null; }
+      this.sfx.click();
+      this.save();
+      return true;
+    }
+
+    /* ================= ZIRH SKİNLERİ (ANA MENÜ) ================= */
+    armorUnlocked(id) {
+      const def = Z.ARMOR_BY_ID[id];
+      if (!def) return false;
+      const u = def.unlock || { type: 'free' };
+      if (u.type === 'free') return true;
+      if (u.type === 'days') return (this.state.bestDay || 0) >= u.n;
+      return !!(this.state.armorSkins && this.state.armorSkins[id]);
+    }
+    buyArmorSkin(id) {
+      const def = Z.ARMOR_BY_ID[id];
+      if (!def || this.armorUnlocked(id)) return false;
+      const u = def.unlock || {};
+      if (u.type === 'cash') {
+        if (!this.spend(u.n)) { this.deny(); return false; }
+      } else if (u.type === 'gems') {
+        if (this.state.gems < u.n) { this.sfx.denied(); if (this.ui.toast) this.ui.toast('Yeterli elmasın yok!', 'bad'); return false; }
+        this.state.gems -= u.n;
+      } else return false;
+      this.state.armorSkins[id] = true;
+      this.sfx.buy(); this.vibrate(30);
+      if (this.ui.toast) this.ui.toast('🛡️ ' + def.name + ' zırhı açıldı!', 'good');
+      this.save();
+      return true;
+    }
+    equipArmorSkin(id) {
+      if (!Z.ARMOR_BY_ID[id] || !this.armorUnlocked(id)) return false;
+      this.state.equippedArmor = id;
+      this.rebuildPlayerModel();
+      this.sfx.click();
+      this.save();
+      return true;
     }
 
     collectOffline() {
@@ -644,15 +777,20 @@ window.ZBD = window.ZBD || {};
       // iyileşme
       if (p.hp < p.hpMax && this.time - p.lastHurtT > 4) p.hp = Math.min(p.hpMax, p.hp + 6 * dt);
 
-      // hareket
+      // hareket (kameranın baktığı yöne göre)
       const def = this.getBaseDef();
       let ix = this.input.mx, iz = this.input.mz;
       const il = Math.hypot(ix, iz);
       if (il > 1) { ix /= il; iz /= il; }
       p.moving = il > 0.08;
+      const cy = this.camYaw;
+      const scy = Math.sin(cy), ccy = Math.cos(cy);
+      // sağ = (-cos, sin), ileri = (sin, cos)
+      const wx = -ccy * ix - scy * iz;
+      const wz = scy * ix - ccy * iz;
       if (p.moving) {
-        p.pos.x += ix * p.speed * dt;
-        p.pos.z += iz * p.speed * dt;
+        p.pos.x += wx * p.speed * dt;
+        p.pos.z += wz * p.speed * dt;
         // dünya sınırları
         p.pos.x = Z.clamp(p.pos.x, -26, 26);
         p.pos.z = Z.clamp(p.pos.z, -33.5, 10.5);
@@ -678,13 +816,20 @@ window.ZBD = window.ZBD || {};
         faceX = p.target.model.group.position.x - p.pos.x;
         faceZ = p.target.model.group.position.z - p.pos.z;
         wantFace = Math.hypot(faceX, faceZ) > 0.15;
-      } else if (p.moving) { faceX = ix; faceZ = iz; wantFace = true; }
+      } else if (p.moving) { faceX = wx; faceZ = wz; wantFace = true; }
       if (wantFace) {
         const want = Math.atan2(faceX, faceZ);
         let d = want - p.rotY;
         while (d > Math.PI) d -= Math.PI * 2;
         while (d < -Math.PI) d += Math.PI * 2;
         p.rotY += d * Math.min(1, 14 * dt);
+      }
+      // FPS kamera yönü oyuncunun baktığı yöne yumuşakça döner
+      {
+        let dy = p.rotY - this.camYaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        this.camYaw += dy * Math.min(1, 12 * dt);
       }
 
       // animasyon
@@ -695,7 +840,9 @@ window.ZBD = window.ZBD || {};
       m.group.position.set(p.pos.x, Math.abs(Math.sin(p.walkPhase)) * 0.05 * speedFrac, p.pos.z);
       m.group.rotation.y = p.rotY;
       m.group.rotation.z = 0;
-      if (p.invulnT > 0 && Math.floor(this.realTime * 14) % 2 === 0) m.group.visible = false; else m.group.visible = true;
+      // birinci şahıs: gövde görünmez, silah görünür kalır
+      if (m.fpsHidden) for (let fi = 0; fi < m.fpsHidden.length; fi++) m.fpsHidden[fi].visible = false;
+      m.group.visible = true;
 
       // kollar
       const isMelee = wdef.kind === 'melee';
@@ -742,7 +889,8 @@ window.ZBD = window.ZBD || {};
       const p = this.player;
       if (p.weaponId === wId) return;
       if (p.weapon && p.weapon.group.parent) p.weapon.group.parent.remove(p.weapon.group);
-      const wp = Z.Models.buildWeapon(wId);
+      const skinDef = Z.WEAPON_SKIN_BY_ID[this.state.equippedSkin] || (Z.WEAPON_SKIN_BY_ID && Z.WEAPON_SKIN_BY_ID.default);
+      const wp = Z.Models.buildWeapon(wId, skinDef);
       wp.group.position.set(0, -0.8, 0.02);
       wp.group.rotation.x = Math.PI / 2;
       const big = wId === 'rocket' || wId === 'minigun' || wId === 'lmg';
@@ -928,37 +1076,58 @@ window.ZBD = window.ZBD || {};
         const cz = this.state.baseLevel >= 5 ? -2.5 : -1.5;
         cam.position.set(Math.sin(ang) * R, H, cz + Math.cos(ang) * R);
         cam.lookAt(0, 1.6, cz - 1.2);
+        cam.rotation.order = 'XYZ';
         return;
       }
       const p = this.player;
-      const tx = Z.clamp(p.pos.x * 0.55, -8, 8);
-      const tz = Z.clamp(-2.5 * 0.45 + p.pos.z * 0.55, -19.5, -4.2);
-      this.camTarget.x = Z.damp(this.camTarget.x, tx, 5.5, dt);
-      this.camTarget.z = Z.damp(this.camTarget.z, tz, 5.5, dt);
-      cam.position.set(this.camTarget.x + this.camOffset.x, this.camOffset.y, this.camTarget.z + this.camOffset.z);
+      if (this.menuMode) {
+        // ana menü: üssün önünde yavaş sinematik tur
+        const t = this.realTime * 0.16;
+        const R = 17.5 + Math.sin(t * 0.6) * 1.5;
+        const ang = 0.5 + Math.sin(t) * 0.72;
+        const def = this.getBaseDef();
+        const cz = def.frontZ - 2.6;
+        cam.rotation.order = 'XYZ';
+        cam.position.set(Math.sin(ang) * R, 5.4 + Math.sin(t * 1.3) * 0.7, cz + Math.cos(ang) * R);
+        cam.lookAt(0, 2.3, cz - 2.2);
+        return;
+      }
+      // birinci şahıs (FPS) sabit göz hizası kamera
+      const eyeY = 1.58;
+      const bob = p.moving ? Math.sin(p.walkPhase * 2) * 0.032 : 0;
+      const bobX = p.moving ? Math.cos(p.walkPhase) * 0.018 : 0;
+      let shakeX = 0, shakeY = 0, shakeRoll = 0;
       if (this.shakeT > 0) {
         this.shakeT -= dt;
         const m = this.shakeMag * Math.min(1, this.shakeT / 0.25);
-        cam.position.x += (Math.random() - 0.5) * m;
-        cam.position.y += (Math.random() - 0.5) * m * 0.6;
-        cam.position.z += (Math.random() - 0.5) * m;
+        shakeX = (Math.random() - 0.5) * m * 0.35;
+        shakeY = (Math.random() - 0.5) * m * 0.3;
+        shakeRoll = (Math.random() - 0.5) * m * 0.12;
         if (this.shakeT <= 0) this.shakeMag = 0;
       }
-      cam.lookAt(this.camTarget.x, 0.6, this.camTarget.z - 1.2);
+      const scy = Math.sin(this.camYaw), ccy = Math.cos(this.camYaw);
+      cam.rotation.order = 'YXZ';
+      cam.position.set(
+        p.pos.x + scy * 0.02 + (-ccy) * bobX + shakeX,
+        eyeY + bob + shakeY,
+        p.pos.z + ccy * 0.02 + scy * bobX
+      );
+      const pitch = this.camPitch - (p.recoil || 0) * 0.035 + (this.shakeT > 0 ? this.shakeMag * 0.03 : 0);
+      cam.rotation.set(pitch, this.camYaw + Math.PI, shakeRoll + (p.moving ? (p.input ? p.input.mx : 0) * -0.012 : 0));
     }
 
     /* ================= ANA DÖNGÜ ================= */
     loop(dt) {
       dt = Math.min(dt || 0.016, 0.05);
       this.realTime += dt;
-      const active = !this.paused && !this.hiddenPaused;
+      const active = !this.paused && !this.hiddenPaused && !this.menuMode;
       if (active) {
         this.time += dt;
         if (this.cinematic) {
           this.updateCinematic(dt);
         } else {
           this.updateTimers(dt);
-          this.updateWaves(dt);
+          if (this.updateDays) this.updateDays(dt); else this.updateWaves(dt);
           this.updatePlayer(dt);
           this.updateZombies(dt);
           this.updateTurrets(dt);

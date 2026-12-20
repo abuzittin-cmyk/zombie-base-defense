@@ -34,7 +34,7 @@ window.ZBD = window.ZBD || {};
   };
 
   G.airOrdnanceMult = function () {
-    return 1 + 0.12 * Math.max(0, this.state.wave - 12);
+    return 1 + 0.12 * Math.max(0, (this.state.day || 1) - 12);
   };
 
   /* ================= TARETLER ================= */

@@ -1,7 +1,7 @@
 /* ============================================================
    ZOMBIE BASE DEFENSE — Oyun Dengesi ve Tanımlar (config.js)
-   Tüm silah, üs, taret, bekçi, hava aracı, zombi ve dalga
-   sayıları burada tutulur. Dengeyi değiştirmek için tek yer.
+   Tüm silah, üs, taret, bekçi, hava aracı, zombi, gün ve
+   ekonomi sayıları burada tutulur. Dengeyi değiştirmek için tek yer.
    ============================================================ */
 window.ZBD = window.ZBD || {};
 
@@ -9,7 +9,35 @@ window.ZBD = window.ZBD || {};
   const Z = ZBD;
 
   Z.MAX_UPG = 10;
-  Z.SAVE_KEY = 'zbd_save_v1';
+  Z.SAVE_KEY = 'zbd_save_v2';
+  Z.LEADERBOARD_KEY = 'zbd_leaderboard_v1';
+  Z.LEADERBOARD_MAX = 20;
+
+  /* ---------------- LİDERLİK TABLOSU ----------------
+     Yerel tarayıcı deposunda tutulan oyuncu rekorları (gün sayısına göre).
+  */
+  Z.leaderboardRead = function () {
+    try {
+      const raw = window.localStorage ? window.localStorage.getItem(Z.LEADERBOARD_KEY) : null;
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter(function (e) { return e && typeof e.days === 'number'; }) : [];
+    } catch (e) { return []; }
+  };
+  Z.leaderboardSubmit = function (name, days) {
+    const n = Math.max(0, Math.round(days || 0));
+    if (n <= 0) return Z.leaderboardRead();
+    const nm = String(name || 'Avcı').slice(0, 18) || 'Avcı';
+    const list = Z.leaderboardRead();
+    let found = false;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].name === nm) { list[i].days = Math.max(list[i].days, n); list[i].at = Date.now(); found = true; break; }
+    }
+    if (!found) list.push({ name: nm, days: n, at: Date.now() });
+    list.sort(function (a, b) { return b.days - a.days || (a.at || 0) - (b.at || 0); });
+    const out = list.slice(0, Z.LEADERBOARD_MAX);
+    try { if (window.localStorage) window.localStorage.setItem(Z.LEADERBOARD_KEY, JSON.stringify(out)); } catch (e) { /* yok */ }
+    return out;
+  };
 
   /* ---------------- SİLAHLAR ----------------
      kind: 'melee' | 'gun' | 'flame' | 'rocket'
@@ -36,6 +64,78 @@ window.ZBD = window.ZBD || {};
   ];
   Z.WEAPON_BY_ID = {};
   Z.WEAPONS.forEach(function (w) { Z.WEAPON_BY_ID[w.id] = w; });
+
+  /* ---------------- SİLAH DESENLERİ (TÜCCAR) ----------------
+     Tüccar her 8 günde bir üsse gelir ve aşağıdaki desenleri satar.
+     Desenler tüm kuşanılan silahların görünümüne uygulanır.
+     colors: body (gövde), accent (vurgu), dark (koyu parça), metal (metal)
+     pattern: 'solid' | 'camo' | 'stripe' | 'blood' | 'ice' | 'gold' | 'fire' | 'void' | 'rainbow'
+  */
+  Z.WEAPON_SKINS = [
+    { id: 'default', name: 'Fabrika Çıkışı',    icon: '🛠️', rarity: 'Başlangıç', price: 0,      currency: 'cash', pattern: 'solid',   colors: { body: 0x3b424c, accent: 0x8a6532, dark: 0x1f232a, metal: 0x8d99a6 }, desc: 'Standart mat kaplama. Tüm silahlarda kullanılabilir.' },
+    { id: 'gold',    name: 'Altın Kaplama',     icon: '🏆', rarity: 'Efsanevi',  price: 6000,   currency: 'cash', pattern: 'gold',    colors: { body: 0xffc83d, accent: 0xfff0a8, dark: 0x6e4a08, metal: 0xffd86a }, desc: 'Işıl ışıl altın kaplama. Zengin avcıların gözdesi.' },
+    { id: 'camo',    name: 'Orman Kamuflajı',   icon: '🌿', rarity: 'Sıradan',   price: 9000,   currency: 'cash', pattern: 'camo',    colors: { body: 0x4f6b3a, accent: 0x8a9a5b, dark: 0x2c3b22, metal: 0x7c8a6b }, desc: 'Orman yeşili kamuflaj deseni.' },
+    { id: 'neon',    name: 'Neon Devre',        icon: '⚡', rarity: 'Nadir',     price: 18000,  currency: 'cash', pattern: 'stripe',  colors: { body: 0x121722, accent: 0x2ef2ff, dark: 0x070b12, metal: 0x2ef2ff }, desc: 'Karanlık gövdede parlayan siber devre çizgileri.' },
+    { id: 'blood',   name: 'Kan Lekesi',        icon: '🩸', rarity: 'Nadir',     price: 30000,  currency: 'cash', pattern: 'blood',   colors: { body: 0x3a1416, accent: 0xc1121f, dark: 0x1d090b, metal: 0xb33a3a }, desc: 'Kırmızı lekelerle kaplı karanlık bir kabus.' },
+    { id: 'desert',  name: 'Çöl Fırtınası',     icon: '🏜️', rarity: 'Nadir',     price: 45000,  currency: 'cash', pattern: 'camo',    colors: { body: 0xc2a46b, accent: 0xe6d3a3, dark: 0x6f5a35, metal: 0xb8a074 }, desc: 'Çöl kumlarına karışan sıcak tonlar.' },
+    { id: 'ice',     name: 'Buz Kristali',      icon: '❄️', rarity: 'Destansı',  price: 75000,  currency: 'cash', pattern: 'ice',     colors: { body: 0x8fdcff, accent: 0xffffff, dark: 0x1e4a6b, metal: 0xc9f2ff }, desc: 'Donmuş çelik gibi parlayan buz mavisi doku.' },
+    { id: 'fire',    name: 'Cehennem Alevi',    icon: '🔥', rarity: 'Destansı',  price: 120000, currency: 'cash', pattern: 'fire',    colors: { body: 0x3a0f05, accent: 0xff7a1f, dark: 0x1c0602, metal: 0xffb347 }, desc: 'İçten içe yanan kor ve alev desenleri.' },
+    { id: 'void',    name: 'Hiçlik Yankısı',    icon: '🔮', rarity: 'Mitik',     price: 15,     currency: 'gems', pattern: 'void',    colors: { body: 0x1c1030, accent: 0xc26bff, dark: 0x0a0514, metal: 0x9a5cff }, desc: 'Mor enerji damarlarıyla örülmüş gizemli bir kaplama.' },
+    { id: 'rainbow', name: 'Gökkuşağı Krom',    icon: '🌈', rarity: 'Mitik',     price: 30,     currency: 'gems', pattern: 'rainbow', colors: { body: 0xff6b6b, accent: 0xffe066, dark: 0x2b1f55, metal: 0x7be0ff }, desc: 'Her açıdan farklı renklerde parlayan krom.' }
+  ];
+  Z.WEAPON_SKIN_BY_ID = {};
+  Z.WEAPON_SKIN_ORDER = Z.WEAPON_SKINS.map(function (s) { Z.WEAPON_SKIN_BY_ID[s.id] = s; return s.id; });
+
+  /* ---------------- KARAKTER ZIRHLARI (ANA MENÜ → SKİN) ----------------
+     unlock: { type: 'free' } | { type: 'days', n } | { type: 'cash', n } | { type: 'gems', n }
+     colors: shirt (üst), pants, armor (göğüs zırhı), trim, cap (başlık/kask), skin, visor
+  */
+  Z.ARMOR_SKINS = [
+    {
+      id: 'recruit', name: 'Acemi Avcı', icon: '🧢', rarity: 'Başlangıç',
+      desc: 'Mavi eşofman üstü, kırmızı şapka. Her kahraman böyle başlar.',
+      unlock: { type: 'free' },
+      colors: { shirt: 0x2f7de1, pants: 0x2b3a55, armor: 0x1c4f94, trim: 0xd9e2ec, cap: 0xd93a3a, skin: 0xffcc66, visor: 0x7fe0ff }, helmet: false
+    },
+    {
+      id: 'ranger', name: 'Orman Bekçisi', icon: '🌲', rarity: 'Başlangıç',
+      desc: 'Haki yeşil saha üniforması ve kamuflaj yeleği.',
+      unlock: { type: 'free' },
+      colors: { shirt: 0x4b6b3c, pants: 0x33422b, armor: 0x3a4f30, trim: 0x9aa36b, cap: 0x3f4a2b, skin: 0xe0ac69, visor: 0x9be26a }, helmet: false
+    },
+    {
+      id: 'steel', name: 'Çelik Muhafız', icon: '🛡️', rarity: 'Nadir',
+      desc: 'Ağır çelik göğüs zırhı ve tam kapalı kask.',
+      unlock: { type: 'days', n: 4 },
+      colors: { shirt: 0x3b4a5e, pants: 0x263040, armor: 0x7f8fa3, trim: 0xd6e2f0, cap: 0x6b7c92, skin: 0xe8b98a, visor: 0x8fe9ff }, helmet: true
+    },
+    {
+      id: 'crimson', name: 'Kızıl Avcı', icon: '🩸', rarity: 'Nadir',
+      desc: 'Kızıl zırh plakaları ve tehditkâr siyah kask.',
+      unlock: { type: 'cash', n: 25000 },
+      colors: { shirt: 0x3a1418, pants: 0x1d1012, armor: 0xb3121f, trim: 0xffb3b3, cap: 0x8f0d18, skin: 0xe0ac69, visor: 0xff5a5a }, helmet: true
+    },
+    {
+      id: 'ghost', name: 'Beyaz Hayalet', icon: '👻', rarity: 'Destansı',
+      desc: 'Kutup kamuflajı: buz beyazı zırh ve soluk mavi vizör.',
+      unlock: { type: 'days', n: 12 },
+      colors: { shirt: 0xd9e6f2, pants: 0x9fb3c8, armor: 0xf2f7fc, trim: 0x8fd8ff, cap: 0xdce8f5, skin: 0xe8b98a, visor: 0x5ae0ff }, helmet: true
+    },
+    {
+      id: 'shadow', name: 'Gece Operasyonu', icon: '🌑', rarity: 'Destansı',
+      desc: 'Siyah taktik zırh, neon camgöbeği ayrıntılar.',
+      unlock: { type: 'cash', n: 60000 },
+      colors: { shirt: 0x14161c, pants: 0x0c0e12, armor: 0x232833, trim: 0x2ef2ff, cap: 0x181b21, skin: 0xd9a77c, visor: 0x2ef2ff }, helmet: true
+    },
+    {
+      id: 'golden', name: 'Altın Şövalye', icon: '👑', rarity: 'Mitik',
+      desc: 'Efsanevi altın zırh. Cehennem Kapısı\'nın gerçek efendisi.',
+      unlock: { type: 'gems', n: 25 },
+      colors: { shirt: 0x3a2c12, pants: 0x241a0a, armor: 0xffc83d, trim: 0xfff0a8, cap: 0xd9a520, skin: 0xe8b98a, visor: 0xfff2a8 }, helmet: true
+    }
+  ];
+  Z.ARMOR_BY_ID = {};
+  Z.ARMOR_ORDER = Z.ARMOR_SKINS.map(function (a) { Z.ARMOR_BY_ID[a.id] = a; return a.id; });
 
   /* ---------------- ÜS AŞAMALARI ----------------
      hw: yarım genişlik (x), frontZ: ön duvar hattı, backZ: arka duvar hattı
@@ -121,14 +221,24 @@ window.ZBD = window.ZBD || {};
     boss:   { id: 'boss',   name: 'DEV ZOMBİ',  hpMult: 28,   speed: [1.05, 1.3], dmg: 55, atkInt: 1.5, scale: 2.7, radius: 1.45, dropMult: 28,   gems: 2 }
   };
 
-  Z.waveCount = function (n) { return Math.min(8 + 2 * n, 64); };
+  /* ---------------- GÜN SİSTEMİ ----------------
+     Klasik dalga yapısı yerine günler vardır. Oyuncu her günü
+     zombilerden hayatta kalarak tamamlar. Her 8. günde tüccar gelir.
+  */
+  Z.TRADER_INTERVAL = 8;
+  Z.dayCount = function (n) { return Math.min(8 + 2 * n, 64); };
   Z.zombieHpMult = function (n) { return Math.pow(1.25, n - 1); };
   Z.zombieDrop = function (n, mult) { return Math.max(1, Math.round(14 * Math.pow(1.34, n - 1) * (mult || 1))); };
-  Z.waveBonus = function (n) { return Math.round(70 * Math.pow(1.46, n - 1)); };
-  Z.bossWave = function (n) { return n % 5 === 0; };
+  Z.dayBonus = function (n) { return Math.round(70 * Math.pow(1.46, n - 1)); };
+  Z.bossDay = function (n) { return n > 0 && n % 5 === 0; };
+  Z.traderDay = function (n) { return n > 0 && n % Z.TRADER_INTERVAL === 0; };
+  Z.nextTraderDay = function (day) {
+    if (day > 0 && day % Z.TRADER_INTERVAL === 0) return day;
+    return (Math.floor(Math.max(0, day) / Z.TRADER_INTERVAL) + 1) * Z.TRADER_INTERVAL;
+  };
 
-  Z.waveComposition = function (n) {
-    const total = Z.waveCount(n);
+  Z.dayComposition = function (n) {
+    const total = Z.dayCount(n);
     const bosses = (n >= 15 && n % 15 === 0) ? 2 : (n % 5 === 0 ? 1 : 0);
     let brutes = n >= 6 ? Math.min(Math.floor(total * 0.2), 1 + Math.floor((n - 6) / 2)) : 0;
     if (bosses) brutes = Math.floor(brutes * 0.6);
@@ -228,7 +338,7 @@ window.ZBD = window.ZBD || {};
 
   /* ---------------- REKLAM ÖDÜLLERİ (SİMÜLE) ---------------- */
   Z.AD_REWARDS = {
-    doubleWave: { id: 'doubleWave', icon: '💵', title: 'Dalgadan 2x Para', desc: 'Bir sonraki dalgada düşen tüm paralar ve dalga bonusu 2 katına çıkar.' },
+    doubleWave: { id: 'doubleWave', icon: '💵', title: 'Günden 2x Para', desc: 'Bir sonraki günde düşen tüm paralar ve gün bonusu 2 katına çıkar.' },
     minigun:    { id: 'minigun',    icon: '🌀', title: '1 dk Minigun Dene', desc: '60 saniye boyunca bedava Minigun ile ateş et.' },
     f16:        { id: 'f16',        icon: '✈️', title: '1 dk F-16 Dene',    desc: '60 saniye boyunca F-16 üssünü korur ve zombileri bombalar.' },
     overdrive:  { id: 'overdrive',  icon: '⚡', title: 'Taretlere 2x Ateş Hızı', desc: '60 saniye boyunca tüm taretler iki kat hızlı ateş eder.' }
@@ -249,16 +359,16 @@ window.ZBD = window.ZBD || {};
   Z.OFFLINE = {
     minSeconds: 60,        // en az 1 dk geçmişse göster
     capMinutes: 240,       // en fazla 4 saat birikir
-    perMinute: function (wave, turretCount, guardCount) {
-      // temel hız: zombi başına düşen para (dalga ekonomisiyle aynı 14 × 1.34^(dalga-1))
-      const base = Z.zombieDrop(Math.max(1, wave), 1);
+    perMinute: function (day, turretCount, guardCount) {
+      // temel hız: zombi başına düşen para (gün ekonomisiyle aynı 14 × 1.34^(gün-1))
+      const base = Z.zombieDrop(Math.max(1, day), 1);
       const defenders = 0.6 + 0.35 * turretCount + 0.2 * guardCount;
       return base * Math.min(defenders, 14);
     }
   };
 
-  Z.GEM_TO_CASH = function (wave) {
-    // 10 elmas ≈ 50 zombi düşüşü değerinde nakit (dalga ilerledikçe artar)
-    return Math.round(Z.zombieDrop(Math.max(1, wave), 1) * 50 / 5) * 5;
+  Z.GEM_TO_CASH = function (day) {
+    // 10 elmas ≈ 50 zombi düşüşü değerinde nakit (gün ilerledikçe artar)
+    return Math.round(Z.zombieDrop(Math.max(1, day), 1) * 50 / 5) * 5;
   };
 })();

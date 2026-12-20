@@ -1,6 +1,6 @@
 /* ============================================================
-   ARAYÜZ — MAĞAZA & AYARLAR İÇERİĞİ (ui_shop.js)
-   ui.js içindeki Z.UI sınıfını genişletir.
+   ARAYÜZ — MAĞAZA, AYARLAR, MENÜ, LİDERLİK, ZIRHLAR & TÜCCAR
+   (ui_shop.js) ui.js içindeki Z.UI sınıfını genişletir.
    ============================================================ */
 window.ZBD = window.ZBD || {};
 
@@ -20,11 +20,11 @@ window.ZBD = window.ZBD || {};
     { id: 'ads', label: '🎁 Reklam' }
   ];
   const FOOT = {
-    weapons: 'Yükseltmeler kalıcıdır: Hasar +%12, Şarjör +%14, Doldurma −%6 (kademe başına).',
+    weapons: 'Yükseltmeler kalıcıdır: Hasar +%12, Şarjör +%14, Doldurma −%6 (kademe başına). Silah desenleri tüccardan alınır.',
     base: 'Üs yükseltmeleri kalıcıdır; yeni üs anında tam dayanıklılıkla gelir.',
-    turrets: 'Taretler dalga sırasında otomatik hedef seçer. Havan ve füzeler zombi kümelerini vurur.',
+    turrets: 'Taretler gün içinde otomatik hedef seçer. Havan ve füzeler zombi kümelerini vurur.',
     guards: 'Bekçiler üssün önündeki mevzilerde durur ve menzildeki zombilere otomatik ateş eder.',
-    air: 'Hava araçları Hava Üssü (Seviye 5) ile açılır ve dalga sırasında otomatik görev yapar.',
+    air: 'Hava araçları Hava Üssü (Seviye 5) ile açılır ve gün içinde otomatik görev yapar.',
     store: 'Bu bir demodur: gerçek ödeme alınmaz, tüm satın alımlar anında tanımlanır.',
     ads: 'Reklamlar simülasyondur (5 sn). Gerçek reklam ağı bağlı değildir.'
   };
@@ -42,6 +42,29 @@ window.ZBD = window.ZBD || {};
     for (const k in data) attrs += ' data-' + k + '="' + esc(data[k]) + '"';
     return '<button class="btn ' + (cls || 'primary') + (enabled ? '' : ' disabled') + '"' + attrs + '>' + label + '</button>';
   }
+  function cssHex(c) {
+    return '#' + ('000000' + ((c >>> 0) & 0xffffff).toString(16)).slice(-6);
+  }
+  function rarityCls(r) {
+    switch (r) {
+      case 'Nadir': return 'blue';
+      case 'Destansı': return 'violet';
+      case 'Efsanevi': case 'Mitik': return 'gold';
+      default: return '';
+    }
+  }
+  function armorUnlockText(def) {
+    const u = def.unlock || { type: 'free' };
+    if (u.type === 'free') return 'Ücretsiz';
+    if (u.type === 'days') return 'Gün ' + u.n + ' hayatta kalma ödülü';
+    if (u.type === 'cash') return fmtMoney(u.n);
+    if (u.type === 'gems') return u.n + ' 💎';
+    return '';
+  }
+  function armorSwatchStyle(def) {
+    const c = def.colors;
+    return 'background:linear-gradient(135deg,' + cssHex(c.armor) + ' 0 32%,' + cssHex(c.shirt) + ' 32% 58%,' + cssHex(c.pants) + ' 58% 82%,' + cssHex(c.cap) + ' 82% 100%);';
+  }
 
   /* ================= MAĞAZA ÇATISI ================= */
   P.buildShop = function () { this.shopTab = 'weapons'; };
@@ -55,6 +78,8 @@ window.ZBD = window.ZBD || {};
       Z.WEAPONS.map(function (w) { const x = st.weapons[w.id]; return (x.owned ? 1 : 0) + (x.dmgLv || 0) + '.' + (x.magLv || 0) + '.' + (x.relLv || 0); }).join('|'),
       st.air.heli.owned ? st.air.heli.lv : 0, st.air.f16.owned ? st.air.f16.lv : 0, st.air.bomber.owned ? st.air.bomber.lv : 0,
       (st.perms.vip ? 1 : 0) + '' + (st.perms.noAds ? 1 : 0) + (st.perms.starter ? 1 : 0),
+      st.equippedSkin || 'default', Object.keys(st.weaponSkins || {}).sort().join(','),
+      st.equippedArmor || 'recruit', Object.keys(st.armorSkins || {}).sort().join(','),
       Math.ceil(g.trial.minigun), Math.ceil(g.trial.f16), Math.ceil(g.trial.overdrive), g.trial.doubleWave ? 1 : 0, st.adsSeen || 0
     ].join('~');
   };
@@ -109,6 +134,7 @@ window.ZBD = window.ZBD || {};
     }
     if (closeAfter) { this.closeShop(); return; }
     this.renderShop(true);
+    this.updateMenuStats(true);
   };
 
   P.hasAffordable = function (game) {
@@ -142,7 +168,10 @@ window.ZBD = window.ZBD || {};
   P.tab_weapons = function (g, st) {
     let h = '';
     const ownedCount = Z.WEAPONS.filter(function (w) { return st.weapons[w.id].owned; }).length;
-    h += '<div class="note">Aktif silahını <b>Kuşan</b> ile seç; <b>hasar / şarjör / doldurma</b> yükseltmeleri kalıcıdır. Tüm silahlar sınırsız mermi kullanır, sadece şarjör doldurulur.</div>';
+    const sk = Z.WEAPON_SKIN_BY_ID[st.equippedSkin] || Z.WEAPON_SKIN_BY_ID.default;
+    const sw = Z.Models.skinCss ? Z.Models.skinCss(sk) : 'background:#333;';
+    h += '<div class="note">Aktif silahını <b>Kuşan</b> ile seç; yükseltmeler kalıcıdır. ' +
+      '<div class="skin-inline"><span class="skin-dot" style="' + sw + '"></span> Aktif desen: <b>' + esc(sk.name) + '</b> · 🧳 Tüccar her 8 günde bir yeni desenlerle gelir.</div></div>';
     h += '<div class="section-title">Silahlar · ' + ownedCount + ' / ' + Z.WEAPONS.length + ' açık</div>';
     for (let i = 0; i < Z.WEAPONS.length; i++) {
       const w = Z.WEAPONS[i], ws = st.weapons[w.id];
@@ -228,7 +257,7 @@ window.ZBD = window.ZBD || {};
         '<div class="c-desc">Üssün canının %50\'sini onarır. Eksik can: %' + Math.round((1 - st.baseHp / maxHp) * 100) + '.</div></div>' +
         '<div class="c-side">' + priceText(rc, st.cash) + actionBtn('🔧 Onar', 'repair', {}, st.cash >= rc, 'green') + '</div></div></div>';
     } else {
-      h += '<div class="note">✅ Üssün tam dayanıklılıkta. Dalga sonlarında üs ayrıca <b>%20 kendini onarır</b>.</div>';
+      h += '<div class="note">✅ Üssün tam dayanıklılıkta. Gün sonlarında üs ayrıca <b>%20 kendini onarır</b>.</div>';
     }
 
     if (lvl < 5) {
@@ -243,7 +272,7 @@ window.ZBD = window.ZBD || {};
         '<div class="c-desc" style="margin-top:6px;color:#ffe3a1">🎁 ' + esc(nx.upgradeBonus) + '</div></div>' +
         '<div class="c-side">' + priceText(cost, st.cash) + actionBtn('🏗️ Yükselt', 'upgradeBase', {}, can, 'primary pulse') + '</div></div></div>';
       if (!can) {
-        h += '<div class="note">💡 Hedef: <b>' + fmtMoney(cost) + '</b> — eksik <b>' + fmtMoney(cost - st.cash) + '</b>. Dalga ödülleri, 2x reklam ve çevrimdışı kazançla topla.</div>';
+        h += '<div class="note">💡 Hedef: <b>' + fmtMoney(cost) + '</b> — eksik <b>' + fmtMoney(cost - st.cash) + '</b>. Gün ödülleri, 2x reklam ve çevrimdışı kazançla topla.</div>';
       } else {
         h += '<div class="note">✨ Yükseltmeye hazırsın! Yükseltince kısa bir sinematik oynar ve üs anında tam onarılır.</div>';
       }
@@ -350,7 +379,7 @@ window.ZBD = window.ZBD || {};
     if (lockedBase) {
       h += '<div class="note warn">🔒 <b>Hava araçları Hava Üssü (Seviye 5) ile açılır.</b> Şu an üssün Seviye ' + st.baseLevel + '. Aşağıdan filoyu inceleyebilirsin.</div>';
     } else {
-      h += '<div class="note">Hava araçları dalga başlayınca otomatik göreve çıkar: 🚁 helikopter üssün üzerinde tur atar, ✈️ F-16 pistten kalkıp zombileri bombalar, 🛩️ bombardıman uçağı cepheyi halı bombardımanına tutar.</div>';
+      h += '<div class="note">Hava araçları gün başlayınca otomatik göreve çıkar: 🚁 helikopter üssün üzerinde tur atar, ✈️ F-16 pistten kalkıp zombileri bombalar, 🛩️ bombardıman uçağı cepheyi halı bombardımanına tutar.</div>';
     }
     for (let i = 0; i < Z.AIR_ORDER.length; i++) {
       const id = Z.AIR_ORDER[i], d = Z.AIR[id], a = st.air[id];
@@ -409,10 +438,10 @@ window.ZBD = window.ZBD || {};
         '<div class="btn-row">' + actionBtn('🛒 Satın Al (demo)', 'buyIAP', { id: it.id }, true, 'primary wide') + '</div></div>';
     }
     h += '</div>';
-    const amount = Z.GEM_TO_CASH(st.wave);
+    const amount = Z.GEM_TO_CASH(st.day);
     h += '<div class="section-title">Elması nakde çevir</div><div class="card hl"><div class="card-row"><div class="c-ic">💎</div><div class="c-main">' +
       '<div class="c-name">10 💎 → ' + fmtMoney(amount) + '</div>' +
-      '<div class="c-desc">Takas değeri mevcut dalgana göre artar. Elinde <b>' + fmtNum(st.gems) + ' 💎</b> var (en fazla ' + Math.floor(st.gems / 10) + ' takas).</div></div>' +
+      '<div class="c-desc">Takas değeri mevcut gününe göre artar. Elinde <b>' + fmtNum(st.gems) + ' 💎</b> var (en fazla ' + Math.floor(st.gems / 10) + ' takas).</div></div>' +
       '<div class="c-side">' + actionBtn('💵 Çevir', 'exchangeGems', {}, st.gems >= 10, 'green') + '</div></div></div>';
     return h;
   };
@@ -434,6 +463,395 @@ window.ZBD = window.ZBD || {};
     return h;
   };
 
+  /* ================= ANA MENÜ / İSTATİSTİK ================= */
+  P.updateMenuStats = function (force) {
+    const g = this.game, st = g && g.state;
+    if (!st) return;
+    const best = Math.max(st.bestDay || 0, st.daysCleared || 0, 0);
+    const armorDef = Z.ARMOR_BY_ID[st.equippedArmor] || Z.ARMOR_BY_ID.recruit;
+    const sig = [best, st.day || 0, st.daysCleared || 0, st.cash, g.playerName(), armorDef.id,
+      Object.keys(st.weaponSkins || {}).sort().join(','), Object.keys(st.armorSkins || {}).sort().join(','),
+      this.menuOpen ? 1 : 0, g.menuMode ? 1 : 0].join('|');
+    if (!force && sig === this._menuSig) return;
+    this._menuSig = sig;
+    const e = this.el;
+    if (e.menuBest) e.menuBest.textContent = 'Gün ' + fmtNum(best);
+    if (e.menuArmorName) e.menuArmorName.textContent = armorDef.name;
+    if (e.menuCash) e.menuCash.textContent = fmtMoney(st.cash);
+    if (e.menuName && document.activeElement !== e.menuName) e.menuName.value = g.playerName();
+  };
+
+  P.bindMenu = function () {
+    const e = this.el, g = this.game;
+    const on = function (el, ev, fn) { if (el && el.addEventListener) el.addEventListener(ev, fn); };
+    on(e.btnMenuPlay, 'click', () => { this.click(); this.startGame(); });
+    on(e.btnMenuLeaderboard, 'click', () => { this.click(); this.openLeaderboard(); });
+    on(e.btnMenuSkins, 'click', () => { this.click(); this.openArmor(); });
+
+    on(e.leaderboardClose, 'click', () => this.closeLeaderboard());
+    on(e.leaderboardModal, 'pointerdown', (ev) => { if (ev.target === e.leaderboardModal) this.closeLeaderboard(); });
+
+    on(e.armorClose, 'click', () => this.closeArmor());
+    on(e.armorModal, 'pointerdown', (ev) => { if (ev.target === e.armorModal) this.closeArmor(); });
+    on(e.armorBody, 'click', (ev) => {
+      const b = ev.target && ev.target.closest ? ev.target.closest('[data-armor-act]') : null;
+      if (!b) return;
+      if (ev.preventDefault) ev.preventDefault();
+      this.handleArmorAction(b.getAttribute('data-armor-act'), b.dataset || {});
+    });
+
+    on(e.traderClose, 'click', () => this.closeTrader());
+    on(e.traderModal, 'pointerdown', (ev) => { if (ev.target === e.traderModal) this.closeTrader(); });
+    on(e.traderBody, 'click', (ev) => {
+      const b = ev.target && ev.target.closest ? ev.target.closest('[data-trader-act]') : null;
+      if (!b) return;
+      if (ev.preventDefault) ev.preventDefault();
+      this.handleTraderAction(b.getAttribute('data-trader-act'), b.dataset || {});
+    });
+
+    if (e.menuName) {
+      const commit = () => {
+        const raw = String(e.menuName.value || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 18) || 'Avcı';
+        if (raw !== g.playerName()) {
+          g.state.playerName = raw;
+          if ((g.state.bestDay || 0) > 0) Z.leaderboardSubmit(raw, g.state.bestDay);
+          g.save();
+        }
+        e.menuName.value = g.playerName();
+        this._menuSig = '';
+        this.updateMenuStats(true);
+      };
+      on(e.menuName, 'change', commit);
+      on(e.menuName, 'blur', commit);
+      on(e.menuName, 'keydown', (ev) => {
+        const c = ev.code || ev.key;
+        if (c === 'Enter' || c === 'NumpadEnter') {
+          if (ev.preventDefault) ev.preventDefault();
+          if (ev.target && ev.target.blur) ev.target.blur();
+          commit();
+        } else if (c === 'Escape') {
+          if (ev.target && ev.target.blur) ev.target.blur();
+          e.menuName.value = g.playerName();
+        }
+        if (ev.stopPropagation) ev.stopPropagation();
+      });
+    }
+  };
+
+  /* ================= LİDERLİK TABLOSU ================= */
+  P.renderLeaderboard = function () {
+    const g = this.game, st = g.state;
+    const me = g.playerName();
+    const myBest = Math.max(st.bestDay || 0, st.daysCleared || 0, 0);
+    if (myBest > 0) Z.leaderboardSubmit(me, myBest);
+    const list = Z.leaderboardRead().slice(0, Z.LEADERBOARD_MAX);
+    let h = '';
+    if (!list.length) {
+      h = '<div class="lb-empty"><div class="lb-empty-ic">🏁</div><b>Henüz rekor yok</b><span>İlk günü tamamla ve tabloya adını yazdır!</span></div>';
+    } else {
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i], rank = i + 1;
+        const medal = rank === 1 ? '🥇' : (rank === 2 ? '🥈' : (rank === 3 ? '🥉' : ('#' + rank)));
+        const mine = it.name === me;
+        h += '<div class="lb-row lb-r' + rank + (rank <= 3 ? ' top' : '') + (mine ? ' me' : '') + '">' +
+          '<div class="lb-rank">' + medal + '</div>' +
+          '<div class="lb-name">' + esc(it.name) + (mine ? ' <span class="chip blue">SEN</span>' : '') + '</div>' +
+          '<div class="lb-days"><b>Gün ' + fmtNum(it.days) + '</b><small>hayatta kaldı</small></div></div>';
+      }
+    }
+    if (this.el.leaderboardList) this.el.leaderboardList.innerHTML = h;
+    if (this.el.leaderboardMe) this.el.leaderboardMe.innerHTML = 'Senin rekorun: <b>' + (myBest > 0 ? 'Gün ' + fmtNum(myBest) : 'Henüz yok') + '</b> · ' + esc(me);
+  };
+
+  P.openLeaderboard = function () {
+    if (this.adOpen || this.game.cinematic) return;
+    this.leaderboardOpen = true;
+    this.renderLeaderboard();
+    if (this.el.leaderboardModal) this.el.leaderboardModal.classList.remove('hidden');
+    this.click();
+    this.syncPause();
+  };
+  P.closeLeaderboard = function () {
+    if (!this.leaderboardOpen) return;
+    this.leaderboardOpen = false;
+    if (this.el.leaderboardModal) this.el.leaderboardModal.classList.add('hidden');
+    this.click();
+    this.syncPause();
+  };
+
+  /* ================= ZIRH SKİNLERİ ================= */
+  P.initArmorPreview = function () {
+    if (this.armorPreview) return this.armorPreview;
+    if (this._armorPreviewFailed) return null;
+    const canvas = this.el.armorPreview;
+    if (!canvas || typeof THREE === 'undefined') { this._armorPreviewFailed = true; return null; }
+    try {
+      const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+      if (renderer.setPixelRatio) renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
+      if ('toneMapping' in renderer && THREE.ACESFilmicToneMapping) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1; }
+      if (renderer.setClearColor) renderer.setClearColor(0x000000, 0);
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(32, 0.8, 0.1, 40);
+      camera.position.set(0.15, 1.38, 4.5);
+      camera.lookAt(0, 1.02, 0);
+      scene.add(new THREE.HemisphereLight(0xdbeeff, 0x27303f, 1.15));
+      const key = new THREE.DirectionalLight(0xfff1d0, 1.55);
+      key.position.set(3.2, 5, 4.2);
+      scene.add(key);
+      const rim = new THREE.DirectionalLight(0x7fd0ff, 1.0);
+      rim.position.set(-4, 3.2, -3.5);
+      scene.add(rim);
+      if (THREE.CylinderGeometry && THREE.MeshLambertMaterial) {
+        const platform = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.14, 0.14, 28), new THREE.MeshLambertMaterial({ color: 0x141d2d, emissive: 0x0a1220 }));
+        platform.position.y = -0.08;
+        scene.add(platform);
+      }
+      let ring = null;
+      if (THREE.TorusGeometry) {
+        ring = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.028, 8, 44), new THREE.MeshBasicMaterial({ color: 0x5fdcff }));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.015;
+        scene.add(ring);
+      }
+      const res = { renderer: renderer, scene: scene, camera: camera, model: null, armorId: null, ring: ring, t: 0, canvas: canvas, w: 0, h: 0 };
+      this.armorPreview = res;
+      return res;
+    } catch (e) {
+      this._armorPreviewFailed = true;
+      this.armorPreview = null;
+      return null;
+    }
+  };
+
+  P.setArmorPreviewModel = function (id) {
+    const p = this.armorPreview || this.initArmorPreview();
+    if (!p) return;
+    if (p.model && p.model.group && p.scene && p.scene.remove) p.scene.remove(p.model.group);
+    const def = Z.ARMOR_BY_ID[id] || Z.ARMOR_BY_ID.recruit;
+    let model = null;
+    try { model = Z.Models.buildPlayer(def); } catch (e) { model = null; }
+    if (!model) return;
+    model.group.visible = true;
+    if (model.fpsHidden) for (let i = 0; i < model.fpsHidden.length; i++) model.fpsHidden[i].visible = true;
+    model.group.position.set(0, 0, 0);
+    model.group.rotation.set(0, 0.45, 0);
+    model.group.scale.setScalar(0.98);
+    if (model.armR) model.armR.rotation.x = -0.82;
+    if (model.armL) model.armL.rotation.x = -0.14;
+    try {
+      const st = this.game.state;
+      const wId = Z.WEAPON_BY_ID[st.equipped] ? st.equipped : 'pistol';
+      const ws = Z.WEAPON_SKIN_BY_ID[st.equippedSkin] || Z.WEAPON_SKIN_BY_ID.default;
+      const wp = Z.Models.buildWeapon(wId, ws);
+      wp.group.position.set(0, -0.8, 0.02);
+      wp.group.rotation.x = Math.PI / 2;
+      const big = wId === 'rocket' || wId === 'minigun' || wId === 'lmg';
+      wp.group.scale.setScalar(big ? 0.8 : 0.86);
+      if (model.armR) model.armR.add(wp.group);
+    } catch (e) { /* silah görünmezse sorun değil */ }
+    if (p.scene && p.scene.add) p.scene.add(model.group);
+    p.model = model;
+    p.armorId = def.id;
+    p.t = 0;
+  };
+
+  P.updateArmorPreview = function (dt) {
+    if (!this.armorOpen || !this.armorPreview) return;
+    const p = this.armorPreview;
+    if (!p.model) return;
+    p.t += dt || 0.016;
+    p.model.group.rotation.y = 0.35 + Math.sin(p.t * 0.85) * 0.52;
+    p.model.group.position.y = 0.015 + Math.sin(p.t * 1.7) * 0.018;
+    if (p.model.armL) p.model.armL.rotation.x = -0.14 + Math.sin(p.t * 1.4) * 0.05;
+    if (p.ring) p.ring.rotation.z += (dt || 0.016) * 0.5;
+    const cw = p.canvas.clientWidth || 240, ch = p.canvas.clientHeight || 320;
+    if (p.w !== cw || p.h !== ch) {
+      p.w = cw; p.h = ch;
+      if (p.camera) { p.camera.aspect = cw / Math.max(1, ch); if (p.camera.updateProjectionMatrix) p.camera.updateProjectionMatrix(); }
+      if (p.renderer && p.renderer.setSize) p.renderer.setSize(cw, ch, false);
+    }
+    if (p.renderer && p.renderer.render) p.renderer.render(p.scene, p.camera);
+  };
+
+  P.renderArmor = function () {
+    const g = this.game, st = g.state;
+    const def = Z.ARMOR_BY_ID[this.armorPreviewId] || Z.ARMOR_BY_ID.recruit;
+    this.armorPreviewId = def.id;
+    const e = this.el;
+    if (e.armorCash) e.armorCash.textContent = fmtMoney(st.cash);
+    if (e.armorGems) e.armorGems.textContent = fmtNum(st.gems);
+    if (e.armorInfo) {
+      const u = def.unlock || { type: 'free' };
+      let statusHtml;
+      if (g.armorUnlocked(def.id)) statusHtml = st.equippedArmor === def.id ? '<span class="chip green">✓ Kuşanıldı</span>' : '<span class="chip green">✓ Açık</span>';
+      else statusHtml = '<span class="chip red">🔒 Kilitli</span>';
+      const dots = ['shirt', 'pants', 'armor', 'trim', 'cap', 'visor'].map(function (k) {
+        return '<i style="background:' + cssHex(def.colors[k]) + '"></i>';
+      }).join('');
+      e.armorInfo.innerHTML = '<div class="armor-info-name">' + def.icon + ' ' + esc(def.name) + '</div>' +
+        '<div class="armor-info-tags"><span class="chip ' + rarityCls(def.rarity) + '">' + esc(def.rarity) + '</span>' + statusHtml + '</div>' +
+        '<div class="armor-info-desc">' + esc(def.desc) + '</div>' +
+        '<div class="armor-palette">' + dots + '<small>Renk paleti</small></div>' +
+        '<div class="armor-info-unlock">' + (u.type === 'free' ? 'Başlangıç zırhı — ücretsiz.' : 'Açılış: <b>' + esc(armorUnlockText(def)) + '</b>') + '</div>';
+    }
+    const prev = this.initArmorPreview();
+    if (prev) {
+      if (e.armorPreview) e.armorPreview.classList.add('ready');
+      if (e.armorPreviewFallback) e.armorPreviewFallback.style.display = 'none';
+      if (prev.armorId !== def.id) this.setArmorPreviewModel(def.id);
+    } else if (e.armorPreviewFallback) {
+      e.armorPreviewFallback.style.display = 'flex';
+      e.armorPreviewFallback.style.cssText = 'display:flex;' + armorSwatchStyle(def);
+      e.armorPreviewFallback.textContent = def.icon + ' ' + def.name;
+    }
+
+    let h = '';
+    h += '<div class="armor-tip">Bir zırha tıkla → yandaki canlı 3B önizlemede gör. Açtığın zırhları hemen kuşanabilirsin.</div>';
+    for (let i = 0; i < Z.ARMOR_ORDER.length; i++) {
+      const id = Z.ARMOR_ORDER[i], a = Z.ARMOR_BY_ID[id], u = a.unlock || { type: 'free' };
+      const unlocked = g.armorUnlocked(id);
+      const equipped = st.equippedArmor === id;
+      const selected = this.armorPreviewId === id;
+      const cls = 'armor-card' + (selected ? ' selected' : '') + (equipped ? ' equipped' : '') + (unlocked ? '' : ' locked');
+      h += '<div class="' + cls + '" data-armor-act="preview" data-id="' + id + '">' +
+        '<div class="armor-swatch" style="' + armorSwatchStyle(a) + '"><span>' + (a.helmet ? '🪖' : '🧢') + '</span></div>' +
+        '<div class="armor-main"><div class="armor-name">' + a.icon + ' ' + esc(a.name) +
+          ' <span class="chip ' + rarityCls(a.rarity) + '">' + esc(a.rarity) + '</span>' +
+          (equipped ? ' <span class="chip green">✓ Kuşanıldı</span>' : '') +
+          (unlocked ? '' : ' <span class="chip red">🔒 Kilitli</span>') + '</div>' +
+        '<div class="armor-desc">' + esc(a.desc) + '</div>' +
+        '<div class="armor-unlock">';
+      if (unlocked) h += '<span class="armor-ok">✓ Açık</span>';
+      else if (u.type === 'days') h += '<span class="armor-need">🔒 Gün ' + u.n + ' gerekli · En iyi: Gün ' + (st.bestDay || 0) + '</span>';
+      else if (u.type === 'cash') h += '<span class="armor-need">Fiyat: ' + fmtMoney(u.n) + '</span>';
+      else if (u.type === 'gems') h += '<span class="armor-need">Fiyat: ' + u.n + ' 💎</span>';
+      h += '</div></div><div class="armor-actions">';
+      if (unlocked) {
+        if (!equipped) h += '<button class="btn green small" data-armor-act="equip" data-id="' + id + '">✋ Kuşan</button>';
+        else h += '<span class="chip green">Aktif</span>';
+      } else if (u.type === 'cash') {
+        const can = st.cash + 0.5 >= u.n;
+        h += '<button class="btn primary small' + (can ? '' : ' disabled') + '" data-armor-act="buy" data-id="' + id + '">🛒 ' + fmtMoney(u.n) + '</button>';
+      } else if (u.type === 'gems') {
+        const can = st.gems >= u.n;
+        h += '<button class="btn primary small' + (can ? '' : ' disabled') + '" data-armor-act="buy" data-id="' + id + '">💎 ' + u.n + '</button>';
+      } else {
+        h += '<span class="chip">Gün ödülü</span>';
+      }
+      h += '</div></div>';
+    }
+    if (e.armorBody) e.armorBody.innerHTML = h;
+  };
+
+  P.openArmor = function () {
+    if (this.adOpen || this.game.cinematic) return;
+    this.armorOpen = true;
+    this.armorPreviewId = this.game.state.equippedArmor || 'recruit';
+    this.renderArmor();
+    if (this.el.armorModal) this.el.armorModal.classList.remove('hidden');
+    this.click();
+    this.syncPause();
+  };
+  P.closeArmor = function () {
+    if (!this.armorOpen) return;
+    this.armorOpen = false;
+    if (this.el.armorModal) this.el.armorModal.classList.add('hidden');
+    this.click();
+    this.syncPause();
+  };
+  P.handleArmorAction = function (act, ds) {
+    const g = this.game, id = ds && ds.id, def = Z.ARMOR_BY_ID[id];
+    if (!def) return;
+    if (act === 'preview') {
+      this.armorPreviewId = id;
+      this.click();
+      this.renderArmor();
+    } else if (act === 'equip') {
+      if (g.equipArmorSkin(id)) {
+        this.armorPreviewId = id;
+        this.toast('🛡️ ' + def.name + ' kuşanıldı!', 'good');
+      }
+      this.renderArmor();
+      this.updateMenuStats(true);
+    } else if (act === 'buy') {
+      if (g.buyArmorSkin(id)) {
+        this.armorPreviewId = id;
+        g.equipArmorSkin(id);
+      }
+      this.renderArmor();
+      this.updateMenuStats(true);
+    }
+  };
+
+  /* ================= TÜCCAR (HER 8 GÜNDE BİR) ================= */
+  P.renderTrader = function () {
+    const g = this.game, st = g.state, e = this.el;
+    if (e.traderDay) e.traderDay.textContent = String(this.traderDay || st.day || 0);
+    if (e.traderCash) e.traderCash.textContent = fmtMoney(st.cash);
+    if (e.traderGems) e.traderGems.textContent = fmtNum(st.gems);
+    let h = '';
+    h += '<div class="note trader-note">🧳 <b>Gezgin Tüccar:</b> Sadece her 8 günde bir uğrar. Desenler tüm silahlarda görünür ve satın aldığın desen kalıcıdır.</div>';
+    for (let i = 0; i < Z.WEAPON_SKIN_ORDER.length; i++) {
+      const sid = Z.WEAPON_SKIN_ORDER[i], s = Z.WEAPON_SKIN_BY_ID[sid];
+      const unlocked = g.weaponSkinUnlocked(sid);
+      const equipped = st.equippedSkin === sid;
+      const canAfford = s.currency === 'gems' ? st.gems >= s.price : st.cash + 0.5 >= s.price;
+      const sw = Z.Models.skinCss ? Z.Models.skinCss(s) : 'background:#333;';
+      h += '<div class="skin-card' + (equipped ? ' equipped' : '') + (unlocked ? '' : ' locked') + '">' +
+        '<div class="skin-swatch" style="' + sw + '"><span class="skin-swatch-ic">' + s.icon + '</span></div>' +
+        '<div class="skin-main"><div class="skin-name">' + esc(s.name) +
+          ' <span class="chip ' + rarityCls(s.rarity) + '">' + esc(s.rarity) + '</span>' +
+          (equipped ? ' <span class="chip green">✓ Kuşanıldı</span>' : (unlocked ? ' <span class="chip gold">Açık</span>' : '')) + '</div>' +
+        '<div class="skin-desc">' + esc(s.desc) + '</div></div>' +
+        '<div class="skin-side">';
+      if (equipped) h += '<span class="chip green">Aktif Desen</span>';
+      else if (unlocked) h += '<button class="btn green small" data-trader-act="equip" data-id="' + sid + '">✋ Kuşan</button>';
+      else {
+        const priceTxt = s.currency === 'gems' ? (s.price + ' 💎') : fmtMoney(s.price);
+        h += '<span class="price' + (canAfford ? '' : ' no') + '">' + priceTxt + '</span>' +
+          '<button class="btn primary small' + (canAfford ? '' : ' disabled') + '" data-trader-act="buy" data-id="' + sid + '">🛒 Satın Al</button>';
+      }
+      h += '</div></div>';
+    }
+    if (e.traderBody) e.traderBody.innerHTML = h;
+  };
+
+  P.openTrader = function (day) {
+    if (this.adOpen || this.game.cinematic) return;
+    this.traderDay = day || this.traderDay || this.game.state.day || 0;
+    this.traderOpen = true;
+    this.renderTrader();
+    if (this.el.traderModal) this.el.traderModal.classList.remove('hidden');
+    this.click();
+    this.syncPause();
+  };
+  P.closeTrader = function () {
+    if (!this.traderOpen) return;
+    this.traderOpen = false;
+    if (this.el.traderModal) this.el.traderModal.classList.add('hidden');
+    this.click();
+    if (this.shopOpen) this.renderShop(true);
+    this.syncPause();
+  };
+  P.handleTraderAction = function (act, ds) {
+    const g = this.game, id = ds && ds.id, s = Z.WEAPON_SKIN_BY_ID[id];
+    if (!s) return;
+    if (act === 'buy') {
+      if (g.buyWeaponSkin(id)) {
+        g.equipWeaponSkin(id);
+        this._weaponSig = '';
+      }
+    } else if (act === 'equip') {
+      if (g.equipWeaponSkin(id)) {
+        this.toast('🎨 ' + s.name + ' kuşanıldı!', 'info');
+        this._weaponSig = '';
+      }
+    }
+    this.renderTrader();
+    this.updateMenuStats(true);
+  };
+
   /* ================= AYARLAR ================= */
   P.renderSettings = function () {
     const s = this.settings, e = this.el;
@@ -448,18 +866,19 @@ window.ZBD = window.ZBD || {};
     h += row('autoFire', '🎯', 'Otomatik Ateş', 'Açıkken menzildeki zombilere otomatik ateş eder. Kapatırsan ATEŞ butonuna basılı tut.');
     h += '<div class="section-title">Kayıt</div>';
     h += '<div class="btn-row" style="margin-bottom:8px"><button class="btn green" data-act="save">💾 Şimdi Kaydet</button>' +
-      '<button class="btn ' + (this.confirmReset ? 'danger pulse' : 'danger') + '" data-act="reset">' + (this.confirmReset ? '⚠️ Emin misin? Tekrar bas' : '🔄 Oyunu Sıfırla') + '</button></div>';
-    h += '<div class="note">Oyun her 6 saniyede bir ve dalga sonlarında otomatik kaydedilir. Kayıt bu cihazın tarayıcı deposunda (localStorage) tutulur.</div>';
+      '<button class="btn" data-act="mainMenu">🏠 Ana Menü</button></div>';
+    h += '<div class="btn-row" style="margin-bottom:8px"><button class="btn ' + (this.confirmReset ? 'danger pulse' : 'danger') + '" data-act="reset">' + (this.confirmReset ? '⚠️ Emin misin? Tekrar bas' : '🔄 Oyunu Sıfırla') + '</button></div>';
+    h += '<div class="note">Oyun her 6 saniyede bir ve gün sonlarında otomatik kaydedilir. Kayıt ve liderlik tablosu bu cihazın tarayıcı deposunda (localStorage) tutulur.</div>';
     h += '<div class="section-title">Nasıl oynanır?</div><ul class="help-list">';
-    h += '<li><b>Hareket:</b> Sol joystick (dokunmatik) veya WASD / ok tuşları.</li>';
+    h += '<li><b>Hareket:</b> Sol joystick (dokunmatik) veya WASD / ok tuşları. Kamera sabit birinci şahıs görünümdedir.</li>';
     h += '<li><b>Ateş:</b> Otomatik nişan açık — en yakın zombiye kendiliğinden ateş eder. ATEŞ butonu / boşluk tuşu da ateşler.</li>';
     h += '<li><b>Silah değiştir:</b> 🔄 butonu, Q / E / Tab tuşları veya Mağaza → Silahlar.</li>';
     h += '<li><b>Mağaza:</b> 🛒 butonu veya B tuşu. Mağaza açıkken oyun duraklar.</li>';
-    h += '<li><b>Dalga arası:</b> "Hemen Başlat" veya Enter ile sıradaki dalgayı anında başlat.</li>';
-    h += '<li><b>Amaç:</b> Üssünü 5 aşamaya yükselt (Baraka → Hava Üssü), F-16 ve bombardıman uçağına ulaş, sonsuz dalgalarda hayatta kal!</li>';
+    h += '<li><b>Günler:</b> Her günü zombileri temizleyerek bitir. Gün arasında "Günü Başlat" veya Enter ile sıradaki güne geç.</li>';
+    h += '<li><b>Tüccar:</b> Her 8 günde bir gün sonunda gelir; silah desenleri satar (altın, kamuflaj, neon, buz, alev ve daha fazlası).</li>';
+    h += '<li><b>Amaç:</b> Üssünü 5 aşamaya yükselt (Baraka → Hava Üssü), F-16 ve bombardıman uçağına ulaş, günlerce hayatta kal ve liderlik tablosuna adını yazdır!</li>';
     h += '</ul>';
-    h += '<button class="dev-btn" data-act="devCash">+$500.000 (demo)</button>';
-    h += '<div class="ver-line">Zombi Üs Savunması · v1.0 · Three.js r158 · çevrimdışı çalışır</div>';
+    h += '<div class="ver-line">Zombi Üs Savunması · v2.0 · Three.js r158 · çevrimdışı çalışır</div>';
     e.settingsBody.innerHTML = h;
   };
 })(window.ZBD);

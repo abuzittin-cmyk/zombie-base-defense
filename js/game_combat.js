@@ -9,12 +9,12 @@ window.ZBD = window.ZBD || {};
   const T = THREE;
   const G = Z.Game.prototype;
 
-  /* ================= DALGALAR ================= */
-  G.updateWaves = function (dt) {
+  /* ================= GÜNLER (eski dalga akışı) ================= */
+  G.updateDays = function (dt) {
     if (this.cinematic) return;
     if (this.phase === 'intermission') {
       this.intermissionT -= dt;
-      if (this.intermissionT <= 0) this.startWave();
+      if (this.intermissionT <= 0) this.startDay();
       return;
     }
     if (this.phase !== 'wave') return;
@@ -26,7 +26,7 @@ window.ZBD = window.ZBD || {};
           const typeId = this.spawnQueue.shift();
           this.spawnZombie(typeId);
           this.waveSpawned++;
-          const iv = Z.clamp(1.0 - 0.015 * this.state.wave, 0.42, 1.0);
+          const iv = Z.clamp(1.0 - 0.015 * this.state.day, 0.42, 1.0);
           this.spawnTimer = iv * Z.rand(0.7, 1.25);
           if (this.spawnQueue.length === 0) this.spawnTimer = 0.5;
         } else {
@@ -34,38 +34,45 @@ window.ZBD = window.ZBD || {};
         }
       }
     } else if (this.zombies.length === 0) {
-      this.completeWave();
+      this.completeDay();
     }
   };
+  G.updateWaves = G.updateDays;
 
-  G.startWave = function () {
-    const wave = this.state.wave + 1;
-    this.state.wave = wave;
+  G.startDay = function () {
+    const day = Math.max(0, this.state.day || 0) + 1;
+    this.state.day = day;
+    this.recordBestDay();
     this.phase = 'wave';
-    this.spawnQueue = Z.waveComposition(wave);
+    this.spawnQueue = Z.dayComposition(day);
     this.waveTotal = this.spawnQueue.length;
     this.waveSpawned = 0;
     this.waveKills = 0;
     this.spawnTimer = 0.35;
     this.boss = null;
     this.sfx.waveStart();
-    if (Z.bossWave(wave)) this.sfx.alarm();
-    if (this.ui.onWaveStart) this.ui.onWaveStart(wave, Z.bossWave(wave));
+    const isBoss = Z.bossDay(day);
+    if (isBoss) this.sfx.alarm();
+    if (this.ui.onDayStart) this.ui.onDayStart(day, isBoss);
+    else if (this.ui.onWaveStart) this.ui.onWaveStart(day, isBoss);
     this.save();
   };
+  G.startWave = G.startDay;
 
   G.skipIntermission = function () {
     if (this.phase !== 'intermission' || this.cinematic) return;
     this.intermissionT = 0;
-    this.startWave();
+    this.startDay();
   };
 
-  G.completeWave = function () {
-    const wave = this.state.wave;
+  G.completeDay = function () {
+    const day = Math.max(1, this.state.day || 1);
     const doubled = this.trial.doubleWave;
-    const bonus = Math.round(Z.waveBonus(wave) * this.cashMult());
+    const bonus = Math.round(Z.dayBonus(day) * this.cashMult());
     this.addCash(bonus);
-    this.state.wavesCleared++;
+    this.state.daysCleared = (this.state.daysCleared || 0) + 1;
+    if (this.state.bestDay < day) { this.state.bestDay = day; }
+    if (this.ui && this.ui.onDayBest) this.ui.onDayBest(day);
     this.trial.doubleWave = false;
     // üs onarımı (+%20)
     const maxHp = this.baseHpMaxNow();
@@ -78,15 +85,22 @@ window.ZBD = window.ZBD || {};
     this.floatText(0, 5.2, def.frontZ + 2.2, '+$' + Z.fmtNum(bonus) + (doubled ? ' (2x!)' : ''), 'bonus');
     this.spawnBurst(0, 2.2, def.frontZ + 1.5, { color: 0x7dffb0, count: 18, speed: 5, size: 0.2, life: 0.8, up: 7 });
     this.sfx.victory();
-    if (this.ui.onWaveClear) this.ui.onWaveClear(wave, bonus, { destroyed: false, heal: heal, doubled: doubled });
+    if (this.ui.onDayClear) this.ui.onDayClear(day, bonus, { destroyed: false, heal: heal, doubled: doubled });
+    else if (this.ui.onWaveClear) this.ui.onWaveClear(day, bonus, { destroyed: false, heal: heal, doubled: doubled });
+    // gün sonu liderlik tablosuna işle
+    Z.leaderboardSubmit(this.playerName(), this.state.bestDay || day);
     this.save();
-    // geçiş reklamı (4 dalgada bir)
-    if (!this.state.perms.noAds && this.state.wavesCleared % 4 === 0 && this.ui.showInterstitial) {
+    const trader = Z.traderDay(day);
+    if (trader) {
+      if (this.ui.onTraderVisit) this.ui.onTraderVisit(day);
+    } else if (!this.state.perms.noAds && this.state.daysCleared % 4 === 0 && this.ui.showInterstitial) {
+      // geçiş reklamı (4 günde bir)
       const self = this;
       this.paused = true;
       this.ui.showInterstitial(function () { self.paused = false; });
     }
   };
+  G.completeWave = G.completeDay;
 
   G.destroyBase = function () {
     const def = this.getBaseDef();
@@ -110,7 +124,8 @@ window.ZBD = window.ZBD || {};
     this.state.baseHp = this.baseHpMaxNow();
     this.phase = 'intermission';
     this.intermissionT = 9.0;
-    if (this.ui.onWaveClear) this.ui.onWaveClear(this.state.wave, 0, { destroyed: true, lost: lost });
+    if (this.ui.onDayClear) this.ui.onDayClear(this.state.day, 0, { destroyed: true, lost: lost });
+    else if (this.ui.onWaveClear) this.ui.onWaveClear(this.state.day, 0, { destroyed: true, lost: lost });
     if (this.ui.toast) this.ui.toast('Üs yıkıldı! $' + Z.fmtNum(lost) + ' kaybettin.', 'bad');
     this.save();
   };
@@ -118,14 +133,14 @@ window.ZBD = window.ZBD || {};
   /* ================= ZOMBİ SPAN & HEDEFLER ================= */
   G.spawnZombie = function (typeId) {
     const def = Z.ZOMBIE_TYPES[typeId];
-    const wave = this.state.wave;
+    const day = Math.max(1, this.state.day || 1);
     const m = Z.Models.buildZombieModel(typeId);
     const x = Z.rand(-26, 26), z = Z.rand(-34, -27);
     m.group.position.set(x, -0.9, z);
     m.group.rotation.y = 0;
     m.bar.visible = false;
     this.scene.add(m.group);
-    const hp = Z.ZOMBIE_BASE_HP * Z.zombieHpMult(wave) * def.hpMult;
+    const hp = Z.ZOMBIE_BASE_HP * Z.zombieHpMult(day) * def.hpMult;
     const z2 = {
       id: ++this.zombieId, type: typeId, def: def, model: m,
       pos: m.group.position, hp: hp, hpMax: hp,
@@ -353,7 +368,7 @@ window.ZBD = window.ZBD || {};
     this.state.kills++;
     this.waveKills++;
     // para ödülü
-    let drop = Z.zombieDrop(Math.max(1, this.state.wave), z.def.dropMult) * this.cashMult();
+    let drop = Z.zombieDrop(Math.max(1, this.state.day || 1), z.def.dropMult) * this.cashMult();
     drop = Math.round(drop);
     if (drop > 0) {
       const n = type === 'boss' ? 8 : (type === 'brute' ? 4 : (drop >= 45 ? 2 : 1));
@@ -600,10 +615,11 @@ window.ZBD = window.ZBD || {};
     const isMelee = wdef.kind === 'melee';
     let stats;
     if (this.trial.minigun > 0) {
-      // deneme süresi: dalgaya göre güçlenen bedava minigun
+      // deneme süresi: güne göre güçlenen bedava minigun
+      const d = Math.max(1, this.state.day || 1);
       stats = Z.weaponStats('minigun', {
-        dmgLv: Math.min(10, 1 + Math.floor(this.state.wave / 2)),
-        magLv: Math.min(10, Math.floor(this.state.wave / 4)), relLv: 4
+        dmgLv: Math.min(10, 1 + Math.floor(d / 2)),
+        magLv: Math.min(10, Math.floor(d / 4)), relLv: 4
       });
     } else {
       stats = Z.weaponStats(wId, this.state.weapons[wId]);

@@ -1,6 +1,7 @@
 /* ============================================================
-   ARAYÜZ (ui.js) — HUD, kontroller, reklamlar, sinematik, modallar
-   Mağaza & ayarlar içeriği ui_shop.js içinde genişletilir.
+   ARAYÜZ (ui.js) — HUD, kontroller, reklamlar, sinematik, menü
+   Mağaza, tüccar, liderlik tablosu ve zırh skinleri ui_shop.js
+   içinde genişletilir.
    ============================================================ */
 window.ZBD = window.ZBD || {};
 
@@ -21,12 +22,14 @@ window.ZBD = window.ZBD || {};
     'İpucu: 🪖 Bekçi askerler sen savaşırken üssün önünde otomatik ateş eder.',
     'İpucu: Mühimmatlar hem silahına hem taretlerine etki eder. Delici mermi arkadaki zombiyi de vurur.',
     'İpucu: Üs seviyesi arttıkça daha çok taret yuvası, daha çok bekçi ve daha dayanıklı duvarlar açılır.',
-    'İpucu: Dalga aralarında üs %20 kendini onarır. Yıkılırsa paranın %20\'sini kaybedersin!',
-    'İpucu: 🎁 Reklam sekmesindeki 2x para ödülünü zor dalgalardan önce kullan.',
-    'İpucu: Dev zombi (boss) her 5 dalgada bir gelir; onu üsse yaklaştırmadan durdur.',
+    'İpucu: Gün aralarında üs %20 kendini onarır. Yıkılırsa paranın %20\'sini kaybedersin!',
+    'İpucu: 🎁 Reklam sekmesindeki "Günden 2x Para" ödülünü zor günlerden önce kullan.',
+    'İpucu: Dev zombi (boss) her 5 günde bir gelir; onu üsse yaklaştırmadan durdur.',
+    'İpucu: Her 8 günde bir gezgin tüccar gelir ve silah desenleri satar. Desenler kalıcıdır!',
+    'İpucu: 🛡️ Ana menüdeki Skin bölümünden zırhını değiştirebilir, canlı önizlemesini görebilirsin.',
     'İpucu: Çevrimdışıyken de üssün para kazanır. 4 saate kadar birikir!'
   ];
-  const WAVE_TAUNTS = ['Zombiler geliyor!', 'Savunmaya geç!', 'Sürü kapıda!', 'Silahını hazırla!', 'Üssünü koru!'];
+  const DAY_TAUNTS = ['Zombiler geliyor!', 'Savunmaya geç!', 'Sürü kapıda!', 'Silahını hazırla!', 'Üssünü koru!', 'Ufukta toz bulutu var!'];
 
   class UI {
     constructor(game) {
@@ -34,6 +37,7 @@ window.ZBD = window.ZBD || {};
       game.ui = this;
       this.settings = { sound: true, vibrate: true, autoFire: true };
       this.shopOpen = false; this.settingsOpen = false; this.offlineOpen = false;
+      this.traderOpen = false; this.leaderboardOpen = false; this.armorOpen = false;
       this.adOpen = false; this.adOpts = null; this.adT = 0; this.adDur = 5; this.adDone = false;
       this.shopTab = 'weapons';
       this.shopSig = ''; this.shopDirtyT = 0;
@@ -45,7 +49,12 @@ window.ZBD = window.ZBD || {};
       this._cineShown = false; this._interShown = false; this._prevInterT = 0; this.interMax = 8;
       this._interKey = ''; this._buffSig = ''; this._weaponSig = ''; this._badgeT = 0; this._badge = false;
       this._shopLiveT = 0;
+      this._menuSig = ''; this._bestTold = 0;
       this.confirmReset = false;
+      this.menuOpen = !!game.menuMode;
+      this.traderDay = 0;
+      this.armorPreviewId = (game.state && game.state.equippedArmor) || 'recruit';
+      this.armorPreview = null;
 
       // --- DOM önbelleği ---
       this.el = {
@@ -70,7 +79,21 @@ window.ZBD = window.ZBD || {};
         offlineCollect: $('offline-collect'), offlineDouble: $('offline-double'),
         adOverlay: $('ad-overlay'), adAnim: $('ad-anim'), adTitle: $('ad-title'), adSub: $('ad-sub'),
         adFill: $('ad-progress-fill'), adClaim: $('ad-claim'),
-        hurt: $('hurt-vignette'), flash: $('screen-flash'), loading: $('loading')
+        hurt: $('hurt-vignette'), flash: $('screen-flash'), loading: $('loading'),
+        // ana menü
+        menu: $('main-menu'), btnMenuPlay: $('btn-menu-play'), btnMenuLeaderboard: $('btn-menu-leaderboard'),
+        btnMenuSkins: $('btn-menu-skins'), menuBest: $('menu-best'), menuName: $('menu-name'),
+        menuArmorName: $('menu-armor-name'), menuCash: $('menu-cash'),
+        // liderlik tablosu
+        leaderboardModal: $('modal-leaderboard'), leaderboardClose: $('leaderboard-close'),
+        leaderboardList: $('leaderboard-list'), leaderboardMe: $('leaderboard-me'),
+        // zırh skinleri
+        armorModal: $('modal-armor'), armorClose: $('armor-close'), armorBody: $('armor-body'),
+        armorPreview: $('armor-preview'), armorPreviewFallback: $('armor-preview-fallback'),
+        armorInfo: $('armor-info'), armorCash: $('armor-cash'), armorGems: $('armor-gems'),
+        // tüccar
+        traderModal: $('modal-trader'), traderClose: $('trader-close'), traderBody: $('trader-body'),
+        traderDay: $('trader-day'), traderCash: $('trader-cash'), traderGems: $('trader-gems')
       };
 
       // dokunmatik cihaz sınıfı
@@ -80,10 +103,11 @@ window.ZBD = window.ZBD || {};
       this.loadSettings();
       this.applySettings();
       this.bindStatic();
+      if (this.bindMenu) this.bindMenu();
       this.bindJoystick();
       this.bindKeyboard();
 
-      // dalga arası karta reklam butonu ekle
+      // gün arası karta reklam butonu ekle
       if (this.el.interRow) {
         const b = document.createElement('button');
         b.className = 'btn ad';
@@ -96,6 +120,17 @@ window.ZBD = window.ZBD || {};
 
       this.buildShop();
       this.renderSettings();
+
+      // ana menü görünürlüğü
+      if (this.menuOpen) {
+        document.body.classList.add('in-menu');
+        if (this.el.menu) this.el.menu.classList.remove('hidden');
+      } else {
+        document.body.classList.remove('in-menu');
+        if (this.el.menu) this.el.menu.classList.add('hidden');
+      }
+      this.updateMenuStats(true);
+
       this.showOfflineIfAny();
       this.syncPause();
     }
@@ -122,43 +157,43 @@ window.ZBD = window.ZBD || {};
     /* ================= BAĞLAMALAR ================= */
     bindStatic() {
       const e = this.el, g = this.game;
-      e.btnShop.addEventListener('click', () => { this.click(); this.openShop(); });
-      e.btnSettings.addEventListener('click', () => { this.click(); this.openSettings(); });
-      e.shopClose.addEventListener('click', () => this.closeShop());
-      e.shopModal.addEventListener('pointerdown', (ev) => { if (ev.target === e.shopModal) this.closeShop(); });
-      e.settingsClose.addEventListener('click', () => this.closeSettings());
-      e.settingsModal.addEventListener('pointerdown', (ev) => { if (ev.target === e.settingsModal) this.closeSettings(); });
-      e.shopTabs.addEventListener('click', (ev) => {
+      if (e.btnShop) e.btnShop.addEventListener('click', () => { this.click(); this.openShop(); });
+      if (e.btnSettings) e.btnSettings.addEventListener('click', () => { this.click(); this.openSettings(); });
+      if (e.shopClose) e.shopClose.addEventListener('click', () => this.closeShop());
+      if (e.shopModal) e.shopModal.addEventListener('pointerdown', (ev) => { if (ev.target === e.shopModal) this.closeShop(); });
+      if (e.settingsClose) e.settingsClose.addEventListener('click', () => this.closeSettings());
+      if (e.settingsModal) e.settingsModal.addEventListener('pointerdown', (ev) => { if (ev.target === e.settingsModal) this.closeSettings(); });
+      if (e.shopTabs) e.shopTabs.addEventListener('click', (ev) => {
         const t = ev.target.closest ? ev.target.closest('.tab') : null;
         if (!t) return;
         this.shopTab = t.getAttribute('data-tab');
         this.click();
         this.renderShop();
       });
-      e.shopBody.addEventListener('click', (ev) => {
+      if (e.shopBody) e.shopBody.addEventListener('click', (ev) => {
         const b = ev.target.closest ? ev.target.closest('[data-act]') : null;
         if (!b) return;
         ev.preventDefault();
         this.handleShopAction(b.getAttribute('data-act'), b.dataset || {});
       });
-      e.settingsBody.addEventListener('click', (ev) => {
+      if (e.settingsBody) e.settingsBody.addEventListener('click', (ev) => {
         const sw = ev.target.closest ? ev.target.closest('[data-set]') : null;
         if (sw) { this.toggleSetting(sw.getAttribute('data-set')); return; }
         const b = ev.target.closest ? ev.target.closest('[data-act]') : null;
         if (b) this.handleSettingsAction(b.getAttribute('data-act'));
       });
-      e.btnStart.addEventListener('click', () => {
+      if (e.btnStart) e.btnStart.addEventListener('click', () => {
         this.click();
         g.skipIntermission();
       });
-      e.btnSwap.addEventListener('click', () => this.cycleWeapon());
-      e.btnAuto.addEventListener('click', () => this.toggleAuto());
-      e.adClaim.addEventListener('click', () => this.claimAd());
-      e.offlineCollect.addEventListener('click', () => {
+      if (e.btnSwap) e.btnSwap.addEventListener('click', () => this.cycleWeapon());
+      if (e.btnAuto) e.btnAuto.addEventListener('click', () => this.toggleAuto());
+      if (e.adClaim) e.adClaim.addEventListener('click', () => this.claimAd());
+      if (e.offlineCollect) e.offlineCollect.addEventListener('click', () => {
         g.collectOffline();
         this.closeOffline();
       });
-      e.offlineDouble.addEventListener('click', () => {
+      if (e.offlineDouble) e.offlineDouble.addEventListener('click', () => {
         this.click();
         this.openAd({
           mode: 'offline2x', dur: 5, cb: () => {
@@ -169,19 +204,21 @@ window.ZBD = window.ZBD || {};
       });
 
       // FIRE butonu (basılı tut)
-      const fireDown = (ev) => {
-        ev.preventDefault();
-        this.fireHeld = true;
-        e.fire.classList.add('down');
-        try { e.fire.setPointerCapture(ev.pointerId); } catch (err) { /* yok */ }
-        if (g.autoFire) this.maybeFireHint();
-      };
-      const fireUp = () => { this.fireHeld = false; e.fire.classList.remove('down'); };
-      e.fire.addEventListener('pointerdown', fireDown);
-      e.fire.addEventListener('pointerup', fireUp);
-      e.fire.addEventListener('pointercancel', fireUp);
-      e.fire.addEventListener('lostpointercapture', fireUp);
-      e.fire.addEventListener('contextmenu', (ev) => ev.preventDefault());
+      if (e.fire) {
+        const fireDown = (ev) => {
+          ev.preventDefault();
+          this.fireHeld = true;
+          e.fire.classList.add('down');
+          try { e.fire.setPointerCapture(ev.pointerId); } catch (err) { /* yok */ }
+          if (g.autoFire) this.maybeFireHint();
+        };
+        const fireUp = () => { this.fireHeld = false; e.fire.classList.remove('down'); };
+        e.fire.addEventListener('pointerdown', fireDown);
+        e.fire.addEventListener('pointerup', fireUp);
+        e.fire.addEventListener('pointercancel', fireUp);
+        e.fire.addEventListener('lostpointercapture', fireUp);
+        e.fire.addEventListener('contextmenu', (ev) => ev.preventDefault());
+      }
 
       document.addEventListener('contextmenu', (ev) => {
         if (ev.target && ev.target.closest && ev.target.closest('#joystick, #btn-fire, #controls')) ev.preventDefault();
@@ -201,6 +238,7 @@ window.ZBD = window.ZBD || {};
 
     bindJoystick() {
       const joy = this.el.joy, knob = this.el.joyKnob;
+      if (!joy || !knob) return;
       let pid = null, cx = 0, cy = 0, R = 36;
       const setKnob = (x, y) => { knob.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'; };
       const update = (ev) => {
@@ -237,6 +275,11 @@ window.ZBD = window.ZBD || {};
     bindKeyboard() {
       window.addEventListener('keydown', (ev) => {
         const c = ev.code, k = this.keys;
+        const tag = ev.target && ev.target.tagName ? String(ev.target.tagName).toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (ev.target && ev.target.isContentEditable)) {
+          if (c === 'Escape' && ev.target.blur) ev.target.blur();
+          return;
+        }
         if (c === 'Space' || c === 'ArrowUp' || c === 'ArrowDown' || c === 'ArrowLeft' || c === 'ArrowRight') ev.preventDefault();
         if (ev.repeat) { if (c === 'Space') this._spaceRepeat = true; return; }
         switch (c) {
@@ -244,10 +287,13 @@ window.ZBD = window.ZBD || {};
           case 'KeyS': case 'ArrowDown': k.down = true; break;
           case 'KeyA': case 'ArrowLeft': k.left = true; break;
           case 'KeyD': case 'ArrowRight': k.right = true; break;
-          case 'Space': if (!this.anyModalOpen() && !this.adOpen) { k.fire = true; this._spaceRepeat = false; } break;
-          case 'KeyQ': case 'KeyE': case 'Tab': if (!this.anyModalOpen() && !this.adOpen) { ev.preventDefault(); this.cycleWeapon(); } break;
-          case 'Enter': if (this._interShown && !this.anyModalOpen() && !this.adOpen && !this.game.cinematic) { this.click(); this.game.skipIntermission(); } break;
-          case 'KeyB': if (!this.anyModalOpen() && !this.adOpen) this.openShop(); break;
+          case 'Space': if (!this.anyModalOpen() && !this.adOpen && !this.menuOpen) { k.fire = true; this._spaceRepeat = false; } break;
+          case 'KeyQ': case 'KeyE': case 'Tab': if (!this.anyModalOpen() && !this.adOpen && !this.menuOpen) { ev.preventDefault(); this.cycleWeapon(); } break;
+          case 'Enter':
+            if (this.menuOpen && !this.anyModalOpen() && !this.adOpen) { this.click(); this.startGame(); }
+            else if (this._interShown && !this.anyModalOpen() && !this.adOpen && !this.game.cinematic) { this.click(); this.game.skipIntermission(); }
+            break;
+          case 'KeyB': if (!this.anyModalOpen() && !this.adOpen && !this.menuOpen) this.openShop(); break;
           case 'Escape': this.closeTop(); break;
           default: break;
         }
@@ -278,7 +324,7 @@ window.ZBD = window.ZBD || {};
     }
 
     updateInput(game) {
-      const k = this.keys, j = this.joy, blocked = this.anyModalOpen() || this.adOpen;
+      const k = this.keys, j = this.joy, blocked = this.anyModalOpen() || this.adOpen || this.menuOpen || game.menuMode;
       let mx = 0, mz = 0;
       if (!blocked) {
         mx = (k.right ? 1 : 0) - (k.left ? 1 : 0) + j.x;
@@ -289,6 +335,39 @@ window.ZBD = window.ZBD || {};
       }
       game.input.mx = mx; game.input.mz = mz;
       game.input.firing = blocked ? false : (this.fireHeld || k.fire);
+    }
+
+    /* ================= ANA MENÜ ================= */
+    startGame() {
+      if (!this.menuOpen && !this.game.menuMode) return;
+      this.menuOpen = false;
+      this.game.menuMode = false;
+      if (this.el.menu) this.el.menu.classList.add('hidden');
+      if (document.body) document.body.classList.remove('in-menu');
+      this.game.camYaw = Math.PI;
+      this.game.camPitch = -0.03;
+      try { this.game.sfx.init(); this.game.sfx.resume(); } catch (e) { /* yok */ }
+      this.click();
+      this._interKey = '';
+      this._interShown = false;
+      this.clearMotion();
+      this.syncPause();
+    }
+    openMainMenu() {
+      if (this.adOpen) return;
+      if (this.shopOpen) { this.shopOpen = false; if (this.el.shopModal) this.el.shopModal.classList.add('hidden'); }
+      if (this.settingsOpen) { this.settingsOpen = false; if (this.el.settingsModal) this.el.settingsModal.classList.add('hidden'); }
+      if (this.traderOpen) { this.traderOpen = false; if (this.el.traderModal) this.el.traderModal.classList.add('hidden'); }
+      if (this.leaderboardOpen) { this.leaderboardOpen = false; if (this.el.leaderboardModal) this.el.leaderboardModal.classList.add('hidden'); }
+      if (this.armorOpen) { this.armorOpen = false; if (this.el.armorModal) this.el.armorModal.classList.add('hidden'); }
+      this.menuOpen = true;
+      this.game.menuMode = true;
+      this.game.save();
+      if (document.body) document.body.classList.add('in-menu');
+      if (this.el.menu) this.el.menu.classList.remove('hidden');
+      this.clearMotion();
+      this.updateMenuStats(true);
+      this.syncPause();
     }
 
     /* ================= OYUN GERİ BİLDİRİMLERİ ================= */
@@ -318,27 +397,31 @@ window.ZBD = window.ZBD || {};
     onGems() { this.bump(this.el.gemPill); }
     flashScreen() {
       const f = this.el.flash;
+      if (!f) return;
       f.classList.remove('flash');
       void f.offsetWidth;
       f.classList.add('flash');
     }
     hurtVignette() {
+      if (!this.el.hurt) return;
       this.el.hurt.classList.add('show');
       this._hurtT = 0.09;
     }
     onBaseHit() {
+      if (!this.el.baseHp) return;
       this.el.baseHp.classList.add('hit');
       this._baseHitT = 0.18;
     }
     onPlayerReload(sec) {
       this.reloadDur = Math.max(0.2, sec);
-      this.el.reloadBar.classList.add('show');
+      if (this.el.reloadBar) this.el.reloadBar.classList.add('show');
     }
 
-    onWaveStart(wave, isBoss) {
+    onDayStart(day, isBoss) {
       const e = this.el;
-      e.wbMain.textContent = 'DALGA ' + wave;
-      e.wbSub.textContent = isBoss ? '💀 DEV ZOMBİ GELİYOR!' : Z.pick(WAVE_TAUNTS);
+      setText(e.wbMain, 'GÜN ' + day);
+      const trader = !isBoss && Z.traderDay(day);
+      setText(e.wbSub, isBoss ? '💀 DEV ZOMBİ GELİYOR!' : (trader ? '🛒 Gün sonunda tüccar geliyor!' : Z.pick(DAY_TAUNTS)));
       e.banner.classList.remove('hidden', 'show', 'boss');
       void e.banner.offsetWidth;
       if (isBoss) e.banner.classList.add('boss');
@@ -346,14 +429,31 @@ window.ZBD = window.ZBD || {};
       this._bannerT = 1.95;
       this._interKey = '';
     }
-    onWaveClear(wave, bonus, info) {
+    onWaveStart(day, isBoss) { this.onDayStart(day, isBoss); }
+
+    onDayClear(day, bonus, info) {
       info = info || {};
-      this.lastClear = { wave: wave, bonus: bonus, info: info, t: this.game.realTime };
+      this.lastClear = { day: day, wave: day, bonus: bonus, info: info, t: this.game.realTime };
       this._interKey = '';
+      this._menuSig = '';
       if (!info.destroyed) {
-        this.toast('✅ Dalga ' + wave + ' temizlendi! +' + Z.fmtMoney(bonus) + (info.doubled ? ' (2x 💵)' : ''), 'good');
+        this.toast('✅ Gün ' + day + ' tamamlandı! +' + Z.fmtMoney(bonus) + (info.doubled ? ' (2x 💵)' : '') + (info.heal ? ' · 🏰 +' + info.heal + ' HP' : ''), 'good');
       }
     }
+    onWaveClear(day, bonus, info) { this.onDayClear(day, bonus, info); }
+
+    onDayBest(day) {
+      if (day > (this._bestTold || 0)) {
+        if (day > 1) this.toast('🏆 Yeni rekor: Gün ' + day + '!', 'good');
+        this._bestTold = day;
+      }
+      this._menuSig = '';
+    }
+
+    onTraderVisit(day) {
+      if (this.openTrader) this.openTrader(day);
+    }
+
     onBossSpawn() {
       this.toast('💀 DEV ZOMBİ yaklaşıyor!', 'bad');
       this._buffSig = '';
@@ -370,14 +470,15 @@ window.ZBD = window.ZBD || {};
       const c = this.game.cinematic;
       if (!c) return;
       const def = Z.BASES[c.level - 1];
-      this.el.cineTitle.textContent = 'SEVİYE ' + c.level;
-      this.el.cineName.textContent = def.name;
-      this.el.cineDesc.textContent = def.desc + ' ' + def.upgradeBonus;
+      setText(this.el.cineTitle, 'SEVİYE ' + c.level);
+      setText(this.el.cineName, def.name);
+      setText(this.el.cineDesc, def.desc + ' ' + def.upgradeBonus);
       this.el.cinematic.classList.remove('hidden');
       this._cineShown = true;
       // açık modalları kapat (sinematik görünsün)
       if (this.shopOpen) { this.shopOpen = false; this.el.shopModal.classList.add('hidden'); }
       if (this.settingsOpen) { this.settingsOpen = false; this.el.settingsModal.classList.add('hidden'); }
+      if (this.traderOpen) { this.traderOpen = false; this.el.traderModal.classList.add('hidden'); }
       this.syncPause();
     }
 
@@ -473,14 +574,17 @@ window.ZBD = window.ZBD || {};
     }
 
     /* ================= MODAL DURUMU ================= */
-    anyModalOpen() { return this.shopOpen || this.settingsOpen || this.offlineOpen; }
+    anyModalOpen() {
+      return this.shopOpen || this.settingsOpen || this.offlineOpen || this.traderOpen || this.leaderboardOpen || this.armorOpen;
+    }
     syncPause() {
       const g = this.game;
-      g.paused = !!(this.shopOpen || this.settingsOpen || this.offlineOpen || this.adOpen);
-      if (g.paused) this.clearMotion();
+      const blocked = !!(this.anyModalOpen() || this.menuOpen || this.adOpen);
+      g.paused = blocked;
+      if (blocked) this.clearMotion();
     }
     openShop() {
-      if (this.adOpen || this.game.cinematic) return;
+      if (this.adOpen || this.game.cinematic || this.menuOpen || this.traderOpen || this.armorOpen || this.leaderboardOpen) return;
       if (this.settingsOpen) { this.settingsOpen = false; this.el.settingsModal.classList.add('hidden'); }
       this.shopOpen = true;
       this.el.shopModal.classList.remove('hidden');
@@ -495,8 +599,9 @@ window.ZBD = window.ZBD || {};
       this.syncPause();
     }
     openSettings() {
-      if (this.adOpen || this.game.cinematic) return;
+      if (this.adOpen || this.game.cinematic || this.menuOpen) return;
       if (this.shopOpen) { this.shopOpen = false; this.el.shopModal.classList.add('hidden'); }
+      if (this.traderOpen) { this.traderOpen = false; this.el.traderModal.classList.add('hidden'); }
       this.settingsOpen = true;
       this.confirmReset = false;
       this.renderSettings();
@@ -511,8 +616,11 @@ window.ZBD = window.ZBD || {};
       this.syncPause();
     }
     closeTop() {
-      if (this.settingsOpen) this.closeSettings();
-      else if (this.shopOpen) this.closeShop();
+      if (this.traderOpen) { this.closeTrader(); return; }
+      if (this.leaderboardOpen) { this.closeLeaderboard(); return; }
+      if (this.armorOpen) { this.closeArmor(); return; }
+      if (this.settingsOpen) { this.closeSettings(); return; }
+      if (this.shopOpen) { this.closeShop(); return; }
     }
     toggleSetting(key) {
       const s = this.settings, g = this.game;
@@ -537,9 +645,11 @@ window.ZBD = window.ZBD || {};
     }
     syncAuto() {
       const on = !!this.game.autoFire;
-      this.el.btnAuto.classList.toggle('on', on);
-      const sp = this.el.btnAuto.querySelector('span');
-      if (sp) setText(sp, on ? 'Oto Açık' : 'Oto Kapalı');
+      if (this.el.btnAuto) {
+        this.el.btnAuto.classList.toggle('on', on);
+        const sp = this.el.btnAuto.querySelector ? this.el.btnAuto.querySelector('span') : null;
+        if (sp) setText(sp, on ? 'Oto Açık' : 'Oto Kapalı');
+      }
     }
     cycleWeapon() {
       const st = this.game.state;
@@ -570,12 +680,14 @@ window.ZBD = window.ZBD || {};
         g.loadedFromSave = false;
         this.lastClear = null;
         this._interKey = '';
+        this._bestTold = 0;
+        this.armorPreviewId = 'recruit';
+        this._menuSig = '';
         this.closeSettings();
         this.toast('🔄 Oyun sıfırlandı. İyi şanslar!', 'info');
-      } else if (act === 'devCash') {
-        g.addCash(500000);
-        g.sfx.buy();
-        this.toast('Demo: +$500.000 eklendi 💵', 'good');
+      } else if (act === 'mainMenu') {
+        this.closeSettings();
+        this.openMainMenu();
       }
     }
 
@@ -583,6 +695,17 @@ window.ZBD = window.ZBD || {};
     frame(dt, game) {
       this.updateInput(game);
       this.updateAd(dt);
+
+      // ana menüdeyken HUD'u güncelleme, sadece menü ve önizleme çalışsın
+      if (this.menuOpen || game.menuMode) {
+        if (this.updateMenuStats) this.updateMenuStats();
+        if (this.updateArmorPreview) this.updateArmorPreview(dt);
+        // geçici HUD sınıflarını yine de söndür
+        if (this._hurtT > 0) { this._hurtT -= dt; if (this._hurtT <= 0 && this.el.hurt) this.el.hurt.classList.remove('show'); }
+        if (this._bannerT > 0) { this._bannerT -= dt; if (this._bannerT <= 0 && this.el.banner) this.el.banner.classList.add('hidden'); }
+        return;
+      }
+
       const e = this.el, st = game.state, p = game.player;
 
       // geçici sınıflar
@@ -613,19 +736,21 @@ window.ZBD = window.ZBD || {};
       setText(e.playerText, Math.ceil(p.hp) + '/' + p.hpMax);
       if (this._playerLow !== (pFrac < 0.35)) { this._playerLow = pFrac < 0.35; e.playerHp.classList.toggle('low', this._playerLow); }
 
-      // dalga rozeti
+      // gün rozeti
       const inWave = game.phase === 'wave';
-      const shownWave = inWave ? st.wave : st.wave + 1;
-      const isBossWave = Z.bossWave(shownWave);
-      setText(e.waveNum, 'Dalga ' + shownWave);
+      const shownDay = inWave ? st.day : st.day + 1;
+      const isBossDay = Z.bossDay(shownDay);
+      setText(e.waveNum, 'Gün ' + shownDay);
       let sub;
       if (game.cinematic) sub = 'Üs yükseltiliyor...';
       else if (inWave) {
         if (game.boss && !game.boss.dead) sub = '💀 DEV ZOMBİ';
+        else if (Z.traderDay(shownDay)) sub = 'Tüccar günü · Kalan: ' + (game.zombies.length + game.spawnQueue.length);
         else sub = 'Kalan: ' + (game.zombies.length + game.spawnQueue.length);
-      } else sub = 'Hazırlanıyor';
+      } else if (Z.traderDay(shownDay)) sub = '🛒 Tüccar günü';
+      else sub = 'Hazırlanıyor';
       setText(e.waveSub, sub);
-      if (this._waveBossCls !== !!isBossWave) { this._waveBossCls = !!isBossWave; e.wavePill.classList.toggle('boss', !!isBossWave); }
+      if (this._waveBossCls !== !!isBossDay) { this._waveBossCls = !!isBossDay; e.wavePill.classList.toggle('boss', !!isBossDay); }
 
       // boss çubuğu
       const boss = game.boss && !game.boss.dead ? game.boss : null;
@@ -642,7 +767,7 @@ window.ZBD = window.ZBD || {};
       // silah HUD
       this.updateWeaponHud(game);
 
-      // dalga arası kartı
+      // gün arası kartı
       this.updateIntermission(game, dt);
 
       // mağaza canlı güncelleme + rozet
@@ -650,7 +775,7 @@ window.ZBD = window.ZBD || {};
       this._badgeT -= dt;
       if (this._badgeT <= 0) {
         this._badgeT = 0.6;
-        const show = !this.shopOpen && !this.adOpen && this.hasAffordable(game);
+        const show = !this.shopOpen && !this.adOpen && !this.traderOpen && this.hasAffordable(game);
         if (show !== this._badge) { this._badge = show; e.shopBadge.classList.toggle('show', show); }
       }
     }
@@ -659,7 +784,7 @@ window.ZBD = window.ZBD || {};
       const tr = game.trial, st = game.state;
       const parts = [];
       if (st.perms.vip) parts.push('<span class="buff gold">👑 VIP · 2x Para</span>');
-      if (tr.doubleWave) parts.push('<span class="buff gold">💵 Sonraki Dalga 2x</span>');
+      if (tr.doubleWave) parts.push('<span class="buff gold">💵 Sonraki Gün 2x</span>');
       if (tr.minigun > 0) parts.push('<span class="buff violet">🌀 Minigun · ' + Math.ceil(tr.minigun) + ' sn</span>');
       if (tr.f16 > 0) parts.push('<span class="buff blue">✈️ F-16 Desteği · ' + Math.ceil(tr.f16) + ' sn</span>');
       if (tr.overdrive > 0) parts.push('<span class="buff pink">⚡ Taret 2x · ' + Math.ceil(tr.overdrive) + ' sn</span>');
@@ -680,11 +805,12 @@ window.ZBD = window.ZBD || {};
       if (isMelee) ammoTxt = '∞';
       else if (p.reloading) ammoTxt = 'Dolduruluyor…';
       else { ammoTxt = (p.magId === wId ? p.magLeft : stats.mag) + ' / ' + stats.mag; empty = (p.magId === wId && p.magLeft <= 0); }
-      const sig = wId + '|' + ammoTxt + '|' + (empty ? 1 : 0) + '|' + (p.reloading ? 1 : 0);
+      const sig = wId + '|' + ammoTxt + '|' + (empty ? 1 : 0) + '|' + (p.reloading ? 1 : 0) + '|' + (game.state.equippedSkin || '');
       if (sig !== this._weaponSig) {
         this._weaponSig = sig;
         setText(e.wIcon, def.icon);
-        setText(e.wName, def.name + (game.trial.minigun > 0 && game.state.equipped !== 'minigun' ? ' (deneme)' : ''));
+        const sk = Z.WEAPON_SKIN_BY_ID[game.state.equippedSkin];
+        setText(e.wName, def.name + (game.trial.minigun > 0 && game.state.equipped !== 'minigun' ? ' (deneme)' : '') + (sk && sk.id !== 'default' ? ' · ' + sk.name : ''));
         setText(e.wAmmo, ammoTxt);
         e.wAmmo.classList.toggle('empty', empty);
       }
@@ -703,7 +829,7 @@ window.ZBD = window.ZBD || {};
 
     updateIntermission(game, dt) {
       const e = this.el, st = game.state;
-      const show = game.phase === 'intermission' && !game.cinematic;
+      const show = game.phase === 'intermission' && !game.cinematic && !game.menuMode && !this.menuOpen;
       if (show !== this._interShown) {
         this._interShown = show;
         e.inter.classList.toggle('hidden', !show);
@@ -715,43 +841,53 @@ window.ZBD = window.ZBD || {};
       this._prevInterT = T;
       setWidth(e.interFill, Z.clamp(T / this.interMax, 0, 1) * 100);
 
-      const next = st.wave + 1;
-      const boss = Z.bossWave(next);
-      const lc = this.lastClear && this.lastClear.wave === st.wave ? this.lastClear : null;
+      const next = st.day + 1;
+      const boss = Z.bossDay(next);
+      const traderNext = Z.traderDay(next);
+      // sıradaki tüccar günü (mevcut günden kesinlikle sonra)
+      let traderIn = Z.nextTraderDay(st.day);
+      if (traderIn <= st.day) traderIn += Z.TRADER_INTERVAL;
+      const lc = this.lastClear && this.lastClear.day === st.day ? this.lastClear : null;
       const lvlKey = st.baseLevel;
-      const key = [st.wave, boss ? 1 : 0, lc ? lc.t : 0, lvlKey, game.loadedFromSave ? 1 : 0].join('|');
+      const key = [st.day, boss ? 1 : 0, traderNext ? 1 : 0, traderIn, lc ? lc.t : 0, lvlKey, game.loadedFromSave ? 1 : 0].join('|');
       const adBtn = e.btnInterAd;
       if (adBtn) adBtn.classList.toggle('hidden', !!game.trial.doubleWave);
       if (key !== this._interKey) {
         this._interKey = key;
         let title, subHtml, hint;
-        if (boss) { title = '💀 BOSS DALGASI · DALGA ' + next; }
-        else if (st.wave === 0) title = 'SAVUNMAYA HAZIR MISIN?';
-        else title = 'DALGA ' + next + "'E HAZIR";
+        if (boss) title = '💀 BOSS GÜNÜ · GÜN ' + next;
+        else if (traderNext) title = '🛒 TÜCCAR GÜNÜ · GÜN ' + next;
+        else if (st.day === 0) title = 'GÜN 1 · SAVUNMAYA HAZIR MISIN?';
+        else title = 'GÜN ' + next + ' · HAZIR';
         e.interTitle.textContent = title;
         e.interTitle.classList.toggle('danger', !!boss);
         if (lc && lc.info.destroyed) {
           subHtml = '💥 Üs yıkıldı! <b>−' + Z.fmtMoney(lc.info.lost) + '</b> kaybettin · Üs yeniden kuruldu.';
         } else if (lc) {
-          subHtml = '✅ Dalga ' + lc.wave + ' temizlendi · <b>+' + Z.fmtMoney(lc.bonus) + '</b>' + (lc.info.doubled ? ' (2x 💵)' : '') + (lc.info.heal ? ' · 🏰 +' + lc.info.heal + ' HP' : '');
+          subHtml = '✅ Gün ' + lc.day + ' tamamlandı · <b>+' + Z.fmtMoney(lc.bonus) + '</b>' + (lc.info.doubled ? ' (2x 💵)' : '') + (lc.info.heal ? ' · 🏰 +' + lc.info.heal + ' HP' : '');
         } else {
-          const cnt = Z.waveCount(next);
-          const est = Math.round(Z.waveBonus(next) + Z.zombieDrop(next) * cnt);
-          subHtml = 'Sıradaki dalga: <b>' + cnt + ' zombi</b> · Tahmini ödül <b>' + Z.fmtMoneyShort(est) + '</b>';
+          const cnt = Z.dayCount(next);
+          const est = Math.round(Z.dayBonus(next) + Z.zombieDrop(next, 1) * cnt);
+          subHtml = 'Sıradaki gün: <b>' + cnt + ' zombi</b> · Tahmini ödül <b>' + Z.fmtMoneyShort(est) + '</b>';
         }
+        if (traderNext) subHtml += ' · 🛒 Tüccar bugün geliyor!';
+        else subHtml += ' · 🛒 Tüccar: Gün ' + traderIn;
         e.interSub.innerHTML = subHtml;
 
-        if (st.wave === 0 && !game.loadedFromSave) {
-          hint = '<b>👊 Otomatik nişan açık:</b> Joystick / WASD ile hareket et, <b>ATEŞ</b> (veya boşluk) ile vur. Dalga bitince <b>🛒 Mağaza</b>\'dan silah, taret ve bekçi al!';
+        if (st.day === 0 && !game.loadedFromSave) {
+          hint = '<b>👊 Otomatik nişan açık:</b> Joystick / WASD ile hareket et, <b>ATEŞ</b> (veya boşluk) ile vur. Günü tamamlayınca ödülünü al, <b>🛒 Mağaza</b>\'dan güçlen. Her <b>8 günde bir</b> tüccar silah deseni satar!';
         } else if (st.baseHp < game.baseHpMaxNow() * 0.45 && game.repairCost() > 0) {
           hint = '🏰 <b>Üs hasarı kritik!</b> Mağaza → 🏰 Üs sekmesinden onarabilirsin.';
         } else if (boss) {
           hint = '💀 Dev zombi çok dayanıklıdır ve üsse ağır hasar verir. Taretlerini ve silahını hazırla!';
+        } else if (traderNext) {
+          hint = '🛒 <b>Bugün tüccar günü!</b> Günü tamamlayınca gezgin tüccar gelir; biriken paranla silah deseni alabilirsin.';
         } else {
-          hint = TIPS[(next + st.baseLevel + st.wavesCleared) % TIPS.length];
+          hint = TIPS[(next + st.baseLevel + (st.daysCleared || 0)) % TIPS.length];
         }
         e.interHint.innerHTML = hint;
-        e.btnStart.textContent = '▶ Hemen Başlat';
+        e.btnStart.textContent = '▶ Günü Başlat';
+        e.wavePill.classList.toggle('boss', !!boss);
       }
     }
   }
